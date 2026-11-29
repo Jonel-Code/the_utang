@@ -187,11 +187,18 @@ export function PaperShaderCanvas({
 		uShadowAlpha: { value: number };
 	} | null>(null);
 	const syncSizeRef = useRef<(() => void) | null>(null);
-	const syncPaletteRef = useRef<(() => void) | null>(null);
+	const syncPaletteRef = useRef<((render?: boolean) => void) | null>(null);
+	const renderOnceRef = useRef<(() => void) | null>(null);
 
 	const [padL, padB, padR, padT] = padding;
 
 	useEffect(() => {
+		const prevPadding = paramsRef.current.padding;
+		const paddingChanged =
+			prevPadding[0] !== padL ||
+			prevPadding[1] !== padB ||
+			prevPadding[2] !== padR ||
+			prevPadding[3] !== padT;
 		paramsRef.current = {
 			paperStyle,
 			tornBottom,
@@ -214,8 +221,12 @@ export function PaperShaderCanvas({
 		uniformsRef.current.uGrainStrength.value = grainStrength;
 		uniformsRef.current.uLightStrength.value = lightStrength;
 		uniformsRef.current.uPadding.value.set(padL, padB, padR, padT);
-		syncPaletteRef.current?.();
-		syncSizeRef.current?.();
+		syncPaletteRef.current?.(false);
+		if (paddingChanged) {
+			syncSizeRef.current?.();
+		} else {
+			renderOnceRef.current?.();
+		}
 	}, [
 		paperStyle,
 		tornBottom,
@@ -321,17 +332,35 @@ export function PaperShaderCanvas({
 		const renderOnce = () => {
 			renderer.render(scene, camera);
 		};
+		renderOnceRef.current = renderOnce;
+
+		let lastWidth = 0;
+		let lastHeight = 0;
+		let lastDpr = 0;
+		let cachedRect: DOMRect | null = null;
+
+		const refreshRect = () => {
+			cachedRect = host.getBoundingClientRect();
+		};
 
 		const syncSize = () => {
 			const width = Math.max(host.clientWidth, 1);
 			const height = Math.max(host.clientHeight, 1);
-			renderer.setSize(width, height, false);
-			uniforms.uResolution.value.set(width, height);
+			const dpr = Math.min(window.devicePixelRatio || 1, 2);
+			if (width !== lastWidth || height !== lastHeight || dpr !== lastDpr) {
+				lastWidth = width;
+				lastHeight = height;
+				lastDpr = dpr;
+				renderer.setPixelRatio(dpr);
+				renderer.setSize(width, height, false);
+				uniforms.uResolution.value.set(width, height);
+			}
+			cachedRect = null;
 			renderOnce();
 		};
 		syncSizeRef.current = syncSize;
 
-		const syncPalette = () => {
+		const syncPalette = (shouldRender = true) => {
 			const isDark = readIsDark();
 			const palette = getPalette(paramsRef.current.paperStyle, isDark);
 			uniforms.uIsDark.value = isDark ? 1 : 0;
@@ -344,7 +373,9 @@ export function PaperShaderCanvas({
 			uniforms.uMarginColor.value.copy(palette.margin);
 			uniforms.uShadowColor.value.copy(palette.shadow);
 			uniforms.uShadowAlpha.value = palette.shadowAlpha;
-			renderOnce();
+			if (shouldRender) {
+				renderOnce();
+			}
 		};
 		syncPaletteRef.current = syncPalette;
 
@@ -352,30 +383,43 @@ export function PaperShaderCanvas({
 		const resizeObserver = new ResizeObserver(syncSize);
 		resizeObserver.observe(host);
 
-		const themeObserver = new MutationObserver(syncPalette);
+		const invalidateRect = () => {
+			cachedRect = null;
+		};
+		window.addEventListener("scroll", invalidateRect, { passive: true });
+
+		const themeObserver = new MutationObserver(() => syncPalette(true));
 		themeObserver.observe(document.documentElement, {
 			attributes: true,
 			attributeFilter: ["class"],
 		});
 
 		const parentEl = host.parentElement;
+		const handlePointerEnter = () => {
+			refreshRect();
+		};
 		const handlePointerMove = (event: PointerEvent) => {
-			const rect = host.getBoundingClientRect();
-			if (rect.width <= 0 || rect.height <= 0) return;
+			if (!cachedRect) refreshRect();
+			const rect = cachedRect;
+			if (!rect || rect.width <= 0 || rect.height <= 0) return;
 			const x = (event.clientX - rect.left) / rect.width;
 			const y = 1 - (event.clientY - rect.top) / rect.height;
 			targetMouse.set(Math.min(Math.max(x, 0), 1), Math.min(Math.max(y, 0), 1));
 		};
 
 		const handlePointerDown = (event: PointerEvent) => {
-			const rect = host.getBoundingClientRect();
-			if (rect.width <= 0 || rect.height <= 0) return;
+			refreshRect();
+			const rect = cachedRect;
+			if (!rect || rect.width <= 0 || rect.height <= 0) return;
 			const x = (event.clientX - rect.left) / rect.width;
 			const y = 1 - (event.clientY - rect.top) / rect.height;
 			uniforms.uRippleOrigin.value.set(x, y);
 			uniforms.uRippleTime.value = uniforms.uTime.value;
 		};
 
+		parentEl?.addEventListener("pointerenter", handlePointerEnter, {
+			passive: true,
+		});
 		parentEl?.addEventListener("pointermove", handlePointerMove, {
 			passive: true,
 		});
@@ -405,8 +449,10 @@ export function PaperShaderCanvas({
 
 		return () => {
 			if (rafId) window.cancelAnimationFrame(rafId);
+			window.removeEventListener("scroll", invalidateRect);
 			resizeObserver.disconnect();
 			themeObserver.disconnect();
+			parentEl?.removeEventListener("pointerenter", handlePointerEnter);
 			parentEl?.removeEventListener("pointermove", handlePointerMove);
 			parentEl?.removeEventListener("pointerdown", handlePointerDown);
 			geometry.dispose();
@@ -418,6 +464,7 @@ export function PaperShaderCanvas({
 			uniformsRef.current = null;
 			syncSizeRef.current = null;
 			syncPaletteRef.current = null;
+			renderOnceRef.current = null;
 		};
 	}, []);
 
