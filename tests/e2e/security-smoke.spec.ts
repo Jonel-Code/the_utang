@@ -104,7 +104,10 @@ test.describe("Security Smoke E2E", () => {
 		expect(firstSlip).not.toBeNull();
 
 		const serverFnRequestPromise = charlie.page.waitForRequest(
-			(req) => req.method() === "POST" && req.url().includes("/_serverFn/"),
+			(req) =>
+				req.method() === "POST" &&
+				req.url().includes("/_serverFn/") &&
+				(req.postData() ?? "").includes(firstSlip?.id ?? "__missing__"),
 		);
 		await charlie.ledger.approveRequest("Private Bob Charlie tab");
 		const capturedReq = await serverFnRequestPromise;
