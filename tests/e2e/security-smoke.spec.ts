@@ -109,12 +109,23 @@ test.describe("Security Smoke E2E", () => {
 		await charlie.ledger.approveRequest("Private Bob Charlie tab");
 		const capturedReq = await serverFnRequestPromise;
 		const postBody = capturedReq.postData() ?? "{}";
-		const contentType =
-			capturedReq.headers()["content-type"] ?? "application/json";
+		const replayHeaders: Record<string, string> = {};
+		for (const [key, value] of Object.entries(capturedReq.headers())) {
+			const lower = key.toLowerCase();
+			if (
+				lower === "content-type" ||
+				lower === "origin" ||
+				lower === "referer" ||
+				lower === "accept" ||
+				lower.startsWith("x-tsr-")
+			) {
+				replayHeaders[key] = value;
+			}
+		}
 
 		// 1. Unauthenticated replay of approveLedgerRequestFn must return 401
 		const unauthReplay = await request.post(capturedReq.url(), {
-			headers: { "content-type": contentType },
+			headers: replayHeaders,
 			data: postBody,
 		});
 		expect(unauthReplay.status()).toBe(401);
@@ -135,7 +146,7 @@ test.describe("Security Smoke E2E", () => {
 		if (firstSlip && secondSlip) {
 			const forgedBody = postBody.replaceAll(firstSlip.id, secondSlip.id);
 			const aliceReplay = await alice.context.request.post(capturedReq.url(), {
-				headers: { "content-type": contentType },
+				headers: replayHeaders,
 				data: forgedBody,
 			});
 			expect(aliceReplay.ok()).toBe(false);

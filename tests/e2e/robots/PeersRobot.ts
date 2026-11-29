@@ -8,7 +8,7 @@ export class PeersRobot {
 		await gotoHydrated(this.page, "/app/peers");
 		await expect(this.page).toHaveURL(/\/app\/peers/);
 		await expect(
-			this.page.getByRole("heading", { name: "Peers" }),
+			this.page.getByRole("heading", { name: "Peers", exact: true }),
 		).toBeVisible();
 	}
 
@@ -16,7 +16,7 @@ export class PeersRobot {
 		await this.page.getByRole("link", { name: /^Peers/i }).click();
 		await expect(this.page).toHaveURL(/\/app\/peers/);
 		await expect(
-			this.page.getByRole("heading", { name: "Peers" }),
+			this.page.getByRole("heading", { name: "Peers", exact: true }),
 		).toBeVisible();
 	}
 

@@ -19,7 +19,10 @@
 			"!**/src/styles.css",
 			"!**/src/paraglide",
 			"!**/src/stories",
-			"!**/storybook-static"
+			"!**/storybook-static",
+			"!**/.temp",
+			"!**/.output",
+			"!**/dist"
 		]
 	},
 	"formatter": {

@@ -41,7 +41,9 @@ test.describe("Bilateral Ledger Lifecycle E2E", () => {
 			note: "Cabin deposit",
 		});
 		await expect(alice.page.getByText("Cabin deposit")).toBeVisible();
-		await expect(alice.page.getByText("Waiting")).toBeVisible();
+		await expect(
+			alice.page.getByText("Waiting", { exact: true }),
+		).toBeVisible();
 
 		// 2. Bob approves -> mirrored totals (+$100 for Alice, -$100 for Bob)
 		await bob.ledger.reloadApp();
@@ -87,7 +89,9 @@ test.describe("Bilateral Ledger Lifecycle E2E", () => {
 
 		await alice.ledger.reloadApp();
 		await alice.ledger.approveRequest("Concert tickets");
-		await expect(alice.page.getByText(/\$40 consolidated/i)).toBeVisible();
+		await expect(
+			alice.page.getByText(/\$40 consolidated/i).first(),
+		).toBeVisible();
 		await alice.ledger.expectTotals({ credits: 0, borrowed: 0, net: 0 });
 		await alice.ledger.expectHistoryStatus("Cabin deposit", /all even/i);
 		await alice.ledger.expectHistoryStatus("Concert tickets", /all even/i);
