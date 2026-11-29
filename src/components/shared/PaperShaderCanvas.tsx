@@ -81,38 +81,41 @@ const LIGHT_PALETTES: Record<PaperStyle, PaperPalette> = {
 };
 
 const DARK_PALETTES: Record<PaperStyle, PaperPalette> = {
+	// Warm smoked-kraft cotton receipt paper
 	receipt: {
-		base: new THREE.Color("#26231f"),
-		fiber: new THREE.Color("#2c2823"),
-		deckle: new THREE.Color("#3a342c"),
-		glow: new THREE.Color("#312c26"),
-		edge: new THREE.Color("#6b6256"),
-		rule: new THREE.Color("#5f7382"),
-		margin: new THREE.Color("#945a50"),
-		shadow: new THREE.Color("#0b0907"),
-		shadowAlpha: 0.36,
+		base: new THREE.Color("#3a312b"),
+		fiber: new THREE.Color("#52463e"),
+		deckle: new THREE.Color("#827062"),
+		glow: new THREE.Color("#574a41"),
+		edge: new THREE.Color("#917f70"),
+		rule: new THREE.Color("#748b9c"),
+		margin: new THREE.Color("#b86d60"),
+		shadow: new THREE.Color("#090807"),
+		shadowAlpha: 0.4,
 	},
+	// Deep amber-ochre sticky-note paper
 	sticky: {
-		base: new THREE.Color("#3b341e"),
-		fiber: new THREE.Color("#453d24"),
-		deckle: new THREE.Color("#4f462a"),
-		glow: new THREE.Color("#4a4126"),
-		edge: new THREE.Color("#6e623d"),
-		rule: new THREE.Color("#6e623d"),
-		margin: new THREE.Color("#6e623d"),
-		shadow: new THREE.Color("#090805"),
+		base: new THREE.Color("#4a3e20"),
+		fiber: new THREE.Color("#65552c"),
+		deckle: new THREE.Color("#7e6b38"),
+		glow: new THREE.Color("#736133"),
+		edge: new THREE.Color("#a68f51"),
+		rule: new THREE.Color("#85723e"),
+		margin: new THREE.Color("#85723e"),
+		shadow: new THREE.Color("#090806"),
 		shadowAlpha: 0.42,
 	},
+	// Deep indigo-slate ruled notebook paper
 	notebook: {
-		base: new THREE.Color("#25221e"),
-		fiber: new THREE.Color("#2d2924"),
-		deckle: new THREE.Color("#38332c"),
-		glow: new THREE.Color("#302c26"),
-		edge: new THREE.Color("#635b50"),
-		rule: new THREE.Color("#5c7487"),
-		margin: new THREE.Color("#995a50"),
-		shadow: new THREE.Color("#0a0806"),
-		shadowAlpha: 0.36,
+		base: new THREE.Color("#23303f"),
+		fiber: new THREE.Color("#34475c"),
+		deckle: new THREE.Color("#4b637d"),
+		glow: new THREE.Color("#3a5068"),
+		edge: new THREE.Color("#6f8aa8"),
+		rule: new THREE.Color("#85aed1"),
+		margin: new THREE.Color("#d67c6e"),
+		shadow: new THREE.Color("#070a0f"),
+		shadowAlpha: 0.42,
 	},
 };
 
@@ -171,6 +174,7 @@ export function PaperShaderCanvas({
 		uTearRoughness: { value: number };
 		uSeed: { value: number };
 		uPaperStyle: { value: number };
+		uIsDark: { value: number };
 		uPadding: { value: THREE.Vector4 };
 		uBaseColor: { value: THREE.Color };
 		uFiberColor: { value: THREE.Color };
@@ -255,7 +259,8 @@ export function PaperShaderCanvas({
 		const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
 		const p = paramsRef.current;
-		const initialPalette = getPalette(p.paperStyle, readIsDark());
+		const initialIsDark = readIsDark();
+		const initialPalette = getPalette(p.paperStyle, initialIsDark);
 		const uniforms = {
 			uTime: { value: 0 },
 			uResolution: {
@@ -275,6 +280,7 @@ export function PaperShaderCanvas({
 			uTearRoughness: { value: p.tearRoughness },
 			uSeed: { value: p.tearSeed },
 			uPaperStyle: { value: paperStyleToIndex(p.paperStyle) },
+			uIsDark: { value: initialIsDark ? 1 : 0 },
 			uPadding: {
 				value: new THREE.Vector4(
 					p.padding[0],
@@ -326,7 +332,9 @@ export function PaperShaderCanvas({
 		syncSizeRef.current = syncSize;
 
 		const syncPalette = () => {
-			const palette = getPalette(paramsRef.current.paperStyle, readIsDark());
+			const isDark = readIsDark();
+			const palette = getPalette(paramsRef.current.paperStyle, isDark);
+			uniforms.uIsDark.value = isDark ? 1 : 0;
 			uniforms.uBaseColor.value.copy(palette.base);
 			uniforms.uFiberColor.value.copy(palette.fiber);
 			uniforms.uDeckleColor.value.copy(palette.deckle);

@@ -422,7 +422,7 @@ export function EntryDetailDialog({
 								<button
 									type="submit"
 									disabled={isSubmitting}
-									className="inline-flex items-center gap-1.5 rounded-full bg-[var(--stamp-green)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60"
+									className="inline-flex items-center gap-1.5 rounded-full bg-[var(--stamp-green)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60 dark:text-[#0f1a14]"
 								>
 									{isSubmitting ? (
 										<Loader2 className="h-3.5 w-3.5 animate-spin" />

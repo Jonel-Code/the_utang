@@ -25,6 +25,7 @@ uniform float uTicketNotches;
 uniform float uTearRoughness;
 uniform float uSeed;
 uniform float uPaperStyle; // 0 = receipt, 1 = sticky note, 2 = notebook page
+uniform float uIsDark; // 0 = light desk, 1 = dark desk
 uniform vec4 uPadding; // x: left, y: bottom, z: right, w: top (CSS px)
 uniform vec3 uBaseColor;
 uniform vec3 uFiberColor;
@@ -177,7 +178,7 @@ void main() {
     discard;
   }
 
-  // Quiet cotton-paper surface grain
+  // Quiet cotton-paper surface grain (boosted subtly on dark-dyed stock so fiber tooth stays tangible)
   vec2 aspect = vec2(max(uResolution.x / max(uResolution.y, 1.0), 0.5), 1.0);
   float fineGrain = hash2(floor(p * 0.7)) - 0.5;
   float fiberH = noise2D(vec2(p.x * 0.045, p.y * 0.24)) - 0.5;
@@ -185,20 +186,28 @@ void main() {
   float cloud = fbm2D(vUv * aspect * 3.5 + vec2(uTime * 0.012, -uTime * 0.008)) - 0.5;
   float paperTex = fineGrain * 0.24 + fiberH * 0.2 + fiberV * 0.14 + cloud * 0.28;
 
+  float effectiveGrain = mix(uGrainStrength, max(uGrainStrength * 3.1, 0.28), uIsDark);
   vec3 paperCol = mix(
     uBaseColor,
     uFiberColor,
-    clamp(0.5 + paperTex * 0.9, 0.0, 1.0) * uGrainStrength
+    clamp(0.5 + paperTex * mix(0.9, 1.35, uIsDark), 0.0, 1.0) * effectiveGrain
   );
+
+  // Subtle darker cotton-pulp tooth variation on dark colored paper
+  if (uIsDark > 0.5) {
+    float darkTooth = clamp(-paperTex * 1.1, 0.0, 1.0);
+    paperCol = mix(paperCol, uShadowColor, darkTooth * 0.14);
+  }
 
   // Sticky-note surface details: subtle top adhesive strip + soft bottom-right lift highlight
   if (isSticky > 0.5) {
     float distFromTop = topY - p.y;
     float adhesiveBand = (1.0 - smoothstep(22.0, 32.0, distFromTop)) * smoothstep(0.0, 2.0, distFromTop);
-    paperCol = mix(paperCol, uFiberColor, adhesiveBand * 0.36);
+    vec3 adhesiveTint = mix(uFiberColor, uShadowColor, uIsDark);
+    paperCol = mix(paperCol, adhesiveTint, adhesiveBand * mix(0.36, 0.16, uIsDark));
 
     float liftHighlight = smoothstep(0.55, 1.0, sheetUv.x) * smoothstep(0.45, 0.0, sheetUv.y);
-    paperCol = mix(paperCol, uGlowColor, liftHighlight * 0.22);
+    paperCol = mix(paperCol, uGlowColor, liftHighlight * mix(0.22, 0.34, uIsDark));
   }
 
   // Notebook page surface details: faint horizontal ruled lines + soft vertical margin + left crease
@@ -206,27 +215,29 @@ void main() {
     float distFromTop = topY - p.y;
     float distFromLeft = p.x - leftX;
 
-    // Gentle binding warmth near the left edge
-    float crease = (1.0 - smoothstep(0.0, 18.0, distFromLeft)) * 0.24;
-    paperCol = mix(paperCol, uFiberColor, crease);
+    // Gentle binding crease near the left edge
+    float crease = (1.0 - smoothstep(0.0, 18.0, distFromLeft)) * mix(0.24, 0.28, uIsDark);
+    vec3 creaseTint = mix(uFiberColor, uShadowColor, uIsDark);
+    paperCol = mix(paperCol, creaseTint, crease);
 
     // Subtle horizontal ruled lines below the page header
     float ruleSpacing = 32.0;
     float inRuleZone = smoothstep(54.0, 62.0, distFromTop) * smoothstep(8.0, 16.0, p.y - bottomY);
     float rulePhase = mod(distFromTop - 60.0, ruleSpacing);
     float ruleLine = (1.0 - smoothstep(0.0, 1.15, min(rulePhase, ruleSpacing - rulePhase))) * inRuleZone;
-    paperCol = mix(paperCol, uRuleColor, ruleLine * 0.22);
+    paperCol = mix(paperCol, uRuleColor, ruleLine * mix(0.32, 0.17, uIsDark));
 
     // Subtle vertical red/terracotta notebook margin line
     float marginX = 34.0;
     float marginLine = 1.0 - smoothstep(0.0, 1.15, abs(distFromLeft - marginX));
-    paperCol = mix(paperCol, uMarginColor, marginLine * 0.18);
+    paperCol = mix(paperCol, uMarginColor, marginLine * mix(0.26, 0.22, uIsDark));
   }
 
   // Gentle cursor desk lamp sheen
   vec2 pointerDelta = (vUv - uMouse) * aspect;
   float softLamp = exp(-dot(pointerDelta, pointerDelta) * 2.0);
-  paperCol = mix(paperCol, uGlowColor, softLamp * uLightStrength);
+  float effectiveLight = mix(uLightStrength, max(uLightStrength * 2.4, 0.18), uIsDark);
+  paperCol = mix(paperCol, uGlowColor, softLamp * effectiveLight);
 
   // Delicate tactile press ripple
   float rippleAge = uTime - uRippleTime;
@@ -234,7 +245,7 @@ void main() {
     float rippleDist = length((vUv - uRippleOrigin) * aspect);
     float wave = sin((rippleDist - rippleAge * 0.95) * 20.0);
     float env = exp(-abs(rippleDist - rippleAge * 0.95) * 10.0) * (1.0 - rippleAge / 1.2);
-    paperCol = mix(paperCol, uGlowColor, clamp(wave * env * 0.06, 0.0, 0.08));
+    paperCol = mix(paperCol, uGlowColor, clamp(wave * env * mix(0.06, 0.12, uIsDark), 0.0, 0.14));
   }
 
   // Exposed inner cotton-pulp deckle rim along ripped edges
@@ -244,12 +255,12 @@ void main() {
     float deckleMask = 1.0 - smoothstep(0.4, deckleWidth, minTearDist);
     float pulpGrain = 0.65 + 0.35 * hash2(floor(p * 1.1));
     float creaseShadow = smoothstep(0.0, 1.2, minTearDist) * (1.0 - smoothstep(1.2, deckleWidth + 1.8, minTearDist));
-    paperCol = mix(paperCol, uEdgeColor, creaseShadow * 0.12);
-    paperCol = mix(paperCol, uDeckleColor, deckleMask * pulpGrain * 0.85);
+    paperCol = mix(paperCol, uEdgeColor, creaseShadow * mix(0.12, 0.22, uIsDark));
+    paperCol = mix(paperCol, uDeckleColor, deckleMask * pulpGrain * mix(0.85, 0.78, uIsDark));
   }
 
   // Whisper-thin edge definition (even softer on sticky notes so there is no border feel)
-  float edgeStrength = mix(0.28, 0.12, isSticky);
+  float edgeStrength = mix(mix(0.28, 0.34, uIsDark), mix(0.12, 0.20, uIsDark), isSticky);
   float borderStroke = (1.0 - smoothstep(0.0, 1.15, -d)) * smoothstep(2.0, 4.5, minTearDist);
   paperCol = mix(paperCol, uEdgeColor, borderStroke * edgeStrength);
 
@@ -258,5 +269,6 @@ void main() {
   vec3 outColor = (paperCol * paperAlpha + uShadowColor * shadowAlpha * (1.0 - paperAlpha)) / max(outAlpha, 0.0001);
 
   gl_FragColor = vec4(outColor, outAlpha);
+  #include <colorspace_fragment>
 }
 `;

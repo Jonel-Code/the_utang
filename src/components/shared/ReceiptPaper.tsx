@@ -98,6 +98,7 @@ export function ReceiptPaper({
 					"relative w-full",
 					!enableShader && "receipt-sheet",
 					!enableShader && paperStyle === "sticky" && "sticky-sheet",
+					!enableShader && paperStyle === "notebook" && "notebook-sheet",
 				)}
 			>
 				{enableShader ? (

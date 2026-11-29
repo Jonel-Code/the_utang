@@ -30,6 +30,12 @@
   /* Soft cotton-paper & papertrail tokens */
   --paper: #faf6ed;
   --paper-alt: #f2ebdc;
+  --notebook-paper: #fcf9f2;
+  --notebook-paper-alt: #f2eadb;
+  --notebook-ink: #3c342b;
+  --notebook-muted: #7a7064;
+  --notebook-credit: #387a57;
+  --notebook-borrow: #b96436;
   --paper-ink: #3c342b;
   --paper-muted: #7a7064;
   --paper-border: rgba(74, 60, 44, 0.14);
@@ -95,17 +101,23 @@
   --hero-a: rgba(96, 215, 207, 0.18);
   --hero-b: rgba(110, 200, 154, 0.12);
 
-  /* Soft cotton-paper & papertrail tokens (dark desk) */
-  --paper: #26231f;
-  --paper-alt: #2f2b26;
-  --paper-ink: #ebe2d2;
-  --paper-muted: #a69c8b;
-  --paper-border: rgba(235, 226, 210, 0.12);
-  --paper-border-strong: rgba(235, 226, 210, 0.22);
-  --paper-shadow: rgba(10, 9, 7, 0.36);
-  --stamp-green: #7bc99f;
-  --stamp-warm: #e6a06d;
-  --desk-bg: #1c1916;
+  /* Soft cotton-paper & papertrail tokens (dark desk with colored papers) */
+  --paper: #3a312b;
+  --paper-alt: #473c35;
+  --notebook-paper: #23303f;
+  --notebook-paper-alt: #2d3e52;
+  --notebook-ink: #f5f7fa;
+  --notebook-muted: #c4d2e0;
+  --notebook-credit: #76f2b8;
+  --notebook-borrow: #ffb387;
+  --paper-ink: #f5ede0;
+  --paper-muted: #cec4b4;
+  --paper-border: rgba(243, 234, 217, 0.15);
+  --paper-border-strong: rgba(243, 234, 217, 0.26);
+  --paper-shadow: rgba(7, 9, 13, 0.42);
+  --stamp-green: #74efb4;
+  --stamp-warm: #ffb387;
+  --desk-bg: #171a20;
 
   --background: oklch(0.141 0.005 285.823);
   --foreground: oklch(0.985 0 0);
@@ -436,7 +448,11 @@ a {
 }
 
 .dark .sticky-sheet {
-  background-color: #3b341e;
+  background-color: #4a3e20;
+}
+
+.notebook-sheet {
+  background-color: var(--notebook-paper);
 }
 
 /* Chisel-tip highlighter marker strokes */
@@ -488,11 +504,11 @@ a {
 .dark .highlighter-yellow {
   background-image: linear-gradient(
     102deg,
-    rgba(217, 177, 46, 0) 0%,
-    rgba(217, 177, 46, 0.34) 4%,
-    rgba(234, 194, 62, 0.42) 52%,
-    rgba(217, 177, 46, 0.3) 95%,
-    rgba(217, 177, 46, 0) 100%
+    rgba(245, 200, 56, 0) 0%,
+    rgba(245, 200, 56, 0.34) 4%,
+    rgba(250, 214, 78, 0.44) 52%,
+    rgba(245, 200, 56, 0.32) 95%,
+    rgba(245, 200, 56, 0) 100%
   );
 }
 
@@ -500,9 +516,9 @@ a {
   background-image: linear-gradient(
     100deg,
     rgba(74, 222, 128, 0) 0%,
-    rgba(74, 222, 128, 0.24) 4%,
-    rgba(74, 222, 128, 0.32) 54%,
-    rgba(74, 222, 128, 0.22) 96%,
+    rgba(74, 222, 128, 0.28) 4%,
+    rgba(110, 231, 183, 0.36) 54%,
+    rgba(74, 222, 128, 0.26) 96%,
     rgba(74, 222, 128, 0) 100%
   );
 }
@@ -511,9 +527,9 @@ a {
   background-image: linear-gradient(
     101deg,
     rgba(251, 146, 60, 0) 0%,
-    rgba(251, 146, 60, 0.24) 4%,
-    rgba(251, 146, 60, 0.34) 52%,
-    rgba(251, 146, 60, 0.22) 96%,
+    rgba(251, 146, 60, 0.3) 4%,
+    rgba(253, 174, 107, 0.4) 52%,
+    rgba(251, 146, 60, 0.28) 96%,
     rgba(251, 146, 60, 0) 100%
   );
 }
@@ -586,44 +602,44 @@ a {
 }
 
 .dark .notebook-flip-sheet-front {
-  background-color: #25221e;
+  background-color: #23303f;
   background-image:
-    linear-gradient(to right, rgba(0, 0, 0, 0.28) 0, rgba(0, 0, 0, 0.08) 12px, transparent 24px),
+    linear-gradient(to right, rgba(7, 10, 15, 0.32) 0, rgba(7, 10, 15, 0.08) 12px, transparent 24px),
     linear-gradient(
       to right,
       transparent 33.5px,
-      rgba(153, 90, 80, 0.24) 33.5px,
-      rgba(153, 90, 80, 0.24) 34.5px,
+      rgba(214, 124, 110, 0.24) 33.5px,
+      rgba(214, 124, 110, 0.24) 34.5px,
       transparent 34.5px
     ),
-    linear-gradient(to bottom, #25221e 0, #25221e 58px, transparent 58px),
+    linear-gradient(to bottom, #23303f 0, #23303f 58px, transparent 58px),
     repeating-linear-gradient(
       to bottom,
       transparent 0,
       transparent 31px,
-      rgba(92, 116, 135, 0.24) 31px,
-      rgba(92, 116, 135, 0.24) 32px
+      rgba(133, 174, 209, 0.17) 31px,
+      rgba(133, 174, 209, 0.17) 32px
     );
 }
 
 .dark .notebook-flip-sheet-back {
-  background-color: #1f1c19;
+  background-color: #1c2734;
   background-image:
-    linear-gradient(to left, rgba(0, 0, 0, 0.36) 0, rgba(0, 0, 0, 0.1) 16px, transparent 36px),
+    linear-gradient(to left, rgba(7, 10, 15, 0.4) 0, rgba(7, 10, 15, 0.12) 16px, transparent 36px),
     linear-gradient(
       to left,
       transparent 33.5px,
-      rgba(153, 90, 80, 0.16) 33.5px,
-      rgba(153, 90, 80, 0.16) 34.5px,
+      rgba(214, 124, 110, 0.18) 33.5px,
+      rgba(214, 124, 110, 0.18) 34.5px,
       transparent 34.5px
     ),
-    linear-gradient(to bottom, #1f1c19 0, #1f1c19 58px, transparent 58px),
+    linear-gradient(to bottom, #1c2734 0, #1c2734 58px, transparent 58px),
     repeating-linear-gradient(
       to bottom,
       transparent 0,
       transparent 31px,
-      rgba(92, 116, 135, 0.18) 31px,
-      rgba(92, 116, 135, 0.18) 32px
+      rgba(133, 174, 209, 0.14) 31px,
+      rgba(133, 174, 209, 0.14) 32px
     );
 }
 
@@ -891,6 +907,16 @@ a {
     rgba(46, 34, 20, 0.14) 100%
   );
   animation: notebook-flip-sheen-prev 680ms ease-out both;
+}
+
+.dark .notebook-flip-sheen-next,
+.dark .notebook-flip-sheen-prev {
+  background: linear-gradient(
+    to right,
+    rgba(7, 10, 15, 0.28) 0%,
+    rgba(133, 174, 209, 0.18) 48%,
+    rgba(7, 10, 15, 0.22) 100%
+  );
 }
 
 /* Torn-receipt stack swipe & action animations */
@@ -1301,6 +1327,10 @@ a {
   font-family: 'Caveat', 'Patrick Hand', cursive;
   letter-spacing: 0.005em;
   text-shadow: 0 0.5px 0.5px color-mix(in oklab, var(--paper-ink) 12%, transparent);
+}
+
+.dark .hand-display {
+  text-shadow: 0 1px 1.5px rgba(7, 10, 15, 0.45);
 }
 
 .hand-note {

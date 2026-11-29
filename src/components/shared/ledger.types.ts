@@ -143,12 +143,12 @@ export function getEntryPaymentProgress(
 }
 
 const AVATAR_PALETTES = [
-	"bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200",
-	"bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200",
-	"bg-sky-100 text-sky-800 dark:bg-sky-500/20 dark:text-sky-200",
-	"bg-rose-100 text-rose-800 dark:bg-rose-500/20 dark:text-rose-200",
-	"bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200",
-	"bg-teal-100 text-teal-800 dark:bg-teal-500/20 dark:text-teal-200",
+	"bg-emerald-100 text-emerald-800 dark:bg-emerald-400/22 dark:text-emerald-100",
+	"bg-amber-100 text-amber-800 dark:bg-amber-400/22 dark:text-amber-100",
+	"bg-sky-100 text-sky-800 dark:bg-sky-400/22 dark:text-sky-100",
+	"bg-rose-100 text-rose-800 dark:bg-rose-400/22 dark:text-rose-100",
+	"bg-violet-100 text-violet-800 dark:bg-violet-400/22 dark:text-violet-100",
+	"bg-teal-100 text-teal-800 dark:bg-teal-400/22 dark:text-teal-100",
 ] as const;
 
 export function getFriendAvatarTone(name: string): string {
