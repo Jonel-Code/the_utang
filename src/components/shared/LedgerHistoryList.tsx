@@ -1,0 +1,1002 @@
+import {
+	Check,
+	ChevronDown,
+	ChevronLeft,
+	ChevronRight,
+	Circle,
+	PenTool,
+	Sparkles,
+} from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { cn } from "#/lib/utils";
+import {
+	formatEntryDate,
+	formatLedgerCurrency,
+	getEntryPaymentProgress,
+	getFriendAvatarTone,
+	getInitials,
+	getSignedAmountForEntry,
+	type LedgerEntryType,
+	type LedgerHistoryEntry,
+} from "./ledger.types";
+import { ReceiptPaper } from "./ReceiptPaper";
+
+export type LedgerHistoryFilter = "all" | LedgerEntryType;
+
+export interface LedgerHistoryListProps {
+	/** Activity rows ordered newest-first */
+	entries: LedgerHistoryEntry[];
+	/** ISO 4217 currency code */
+	currency?: string;
+	/** BCP 47 locale for currency and dates */
+	locale?: string;
+	/** Section title */
+	title?: string;
+	/** Controlled active filter (optional) */
+	activeFilter?: LedgerHistoryFilter;
+	/** Default filter when uncontrolled */
+	defaultFilter?: LedgerHistoryFilter;
+	/** Entry id expanded by default (useful for highlighting multi-part payments) */
+	defaultExpandedId?: string | null;
+	/** Entry id that was just accepted from a receipt — plays an ink-writing animation */
+	newlyAddedEntryId?: string | null;
+	/** Callback when filter tab changes */
+	onFilterChange?: (filter: LedgerHistoryFilter) => void;
+	/** Show filter tabs */
+	showFilterTabs?: boolean;
+	/** Entries per notebook page before paginating (defaults to 4) */
+	pageSize?: number;
+	/** Legacy alias for pageSize */
+	maxItems?: number;
+	/** Loading skeleton state */
+	isLoading?: boolean;
+	/** Empty state message */
+	emptyTitle?: string;
+	/** Triggered when a user taps a row */
+	onSelectEntry?: (entry: LedgerHistoryEntry) => void;
+	/** Triggered when a user clicks "Show all" (only if pagination is disabled) */
+	onViewAll?: () => void;
+	className?: string;
+}
+
+const FILTER_OPTIONS: { value: LedgerHistoryFilter; label: string }[] = [
+	{ value: "all", label: "All" },
+	{ value: "credit", label: "Lent" },
+	{ value: "borrow", label: "Borrowed" },
+	{ value: "repayment", label: "Paid back" },
+];
+
+function buildPencilStrokePaths(seedKey: string): {
+	primary: string;
+	secondary: string;
+} {
+	let seed = 0;
+	for (let i = 0; i < seedKey.length; i += 1) {
+		seed = (seed * 31 + seedKey.charCodeAt(i)) % 10000;
+	}
+	const rand = (n: number) => {
+		const x = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453;
+		return x - Math.floor(x);
+	};
+
+	const segments = 14;
+	const startY = 8.5 + (rand(1) - 0.5) * 2.2;
+	const endTilt = (rand(2) - 0.5) * 2.8;
+
+	const primaryPts: string[] = [`M 2 ${startY.toFixed(1)}`];
+	const secondaryPts: string[] = [
+		`M 6 ${(startY + (rand(3) - 0.5) * 1.8).toFixed(1)}`,
+	];
+
+	for (let i = 1; i <= segments; i += 1) {
+		const t = i / segments;
+		const x = 2 + t * 396;
+		const drift = startY + t * endTilt;
+		const wobbleA = (rand(i * 7 + 5) - 0.5) * 2.4;
+		const wobbleB = (rand(i * 11 + 13) - 0.5) * 2.8;
+		primaryPts.push(`L ${x.toFixed(1)} ${(drift + wobbleA).toFixed(1)}`);
+		if (i < segments) {
+			secondaryPts.push(
+				`L ${(x - 2).toFixed(1)} ${(drift + 0.6 + wobbleB).toFixed(1)}`,
+			);
+		}
+	}
+
+	return {
+		primary: primaryPts.join(" "),
+		secondary: secondaryPts.join(" "),
+	};
+}
+
+function getEntryStorySummary(
+	entry: LedgerHistoryEntry,
+	currency: string,
+	locale: string,
+): string {
+	const firstName =
+		entry.counterpartyName.trim().split(/\s+/)[0] || entry.counterpartyName;
+	const progress = getEntryPaymentProgress(entry);
+
+	if (progress.hasPayments) {
+		const paidText = formatLedgerCurrency(
+			progress.paidAmount,
+			currency,
+			locale,
+			{ compactDecimals: true },
+		);
+		const totalText = formatLedgerCurrency(
+			progress.totalAmount,
+			currency,
+			locale,
+			{ compactDecimals: true },
+		);
+		const leftText = formatLedgerCurrency(
+			progress.remainingAmount,
+			currency,
+			locale,
+			{ compactDecimals: true },
+		);
+		const payer =
+			entry.type === "borrow" ? "You paid back" : `${firstName} paid back`;
+
+		if (progress.remainingAmount === 0) {
+			return `${payer} all ${totalText} · all even`;
+		}
+		return `${payer} ${paidText} of ${totalText} · ${leftText} left`;
+	}
+
+	const action =
+		entry.type === "credit"
+			? `You covered ${firstName}`
+			: entry.type === "borrow"
+				? `${firstName} covered you`
+				: `${firstName} paid you back`;
+
+	if (entry.status === "disputed") {
+		return `${action} · needs a quick double-check`;
+	}
+	if (entry.status === "settled" || entry.type === "repayment") {
+		return `${action} · all even`;
+	}
+	return `${action} · still open`;
+}
+
+export function LedgerHistoryList({
+	entries,
+	currency = "USD",
+	locale = "en-US",
+	title = "Recent",
+	activeFilter: controlledFilter,
+	defaultFilter = "all",
+	defaultExpandedId = null,
+	newlyAddedEntryId = null,
+	onFilterChange,
+	showFilterTabs = true,
+	pageSize,
+	maxItems,
+	isLoading = false,
+	emptyTitle = "Nothing written down yet — split dinner or coffee to start.",
+	onSelectEntry,
+	className,
+}: LedgerHistoryListProps) {
+	const [internalFilter, setInternalFilter] =
+		useState<LedgerHistoryFilter>(defaultFilter);
+	const [expandedId, setExpandedId] = useState<string | null>(
+		defaultExpandedId,
+	);
+	const [currentPage, setCurrentPage] = useState(1);
+	const [animatingNewEntryId, setAnimatingNewEntryId] = useState<string | null>(
+		newlyAddedEntryId,
+	);
+	const [flipState, setFlipState] = useState<{
+		direction: "next" | "prev";
+		fromPage: number;
+		toPage: number;
+		id: number;
+	} | null>(null);
+	const flipCounterRef = useRef(0);
+	const flipTimerRef = useRef<number | null>(null);
+	const newEntryTimerRef = useRef<number | null>(null);
+	const pencilFilterId = `pencil-grain-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+
+	const activeFilter = controlledFilter ?? internalFilter;
+	const prevActiveFilterRef = useRef(activeFilter);
+	const resolvedPageSize = Math.max(1, pageSize ?? maxItems ?? 4);
+
+	const filteredEntries = useMemo(() => {
+		if (activeFilter === "all") return entries;
+		return entries.filter((entry) => entry.type === activeFilter);
+	}, [entries, activeFilter]);
+
+	const totalPages = Math.max(
+		1,
+		Math.ceil(filteredEntries.length / resolvedPageSize),
+	);
+	const safePage = Math.min(currentPage, totalPages);
+
+	const getEntriesForPage = (pageNum: number) => {
+		const start = (pageNum - 1) * resolvedPageSize;
+		return filteredEntries.slice(start, start + resolvedPageSize);
+	};
+
+	const clearFlipTimer = () => {
+		if (flipTimerRef.current !== null) {
+			window.clearTimeout(flipTimerRef.current);
+			flipTimerRef.current = null;
+		}
+	};
+
+	const clearNewEntryAnimation = () => {
+		if (newEntryTimerRef.current !== null) {
+			window.clearTimeout(newEntryTimerRef.current);
+			newEntryTimerRef.current = null;
+		}
+		setAnimatingNewEntryId(null);
+	};
+
+	useEffect(() => {
+		if (prevActiveFilterRef.current !== activeFilter) {
+			prevActiveFilterRef.current = activeFilter;
+			if (newEntryTimerRef.current !== null) {
+				window.clearTimeout(newEntryTimerRef.current);
+				newEntryTimerRef.current = null;
+			}
+			setAnimatingNewEntryId(null);
+		}
+	}, [activeFilter]);
+
+	useEffect(() => {
+		if (!newlyAddedEntryId) {
+			setAnimatingNewEntryId(null);
+			return;
+		}
+
+		setCurrentPage(1);
+		setFlipState(null);
+		if (flipTimerRef.current !== null) {
+			window.clearTimeout(flipTimerRef.current);
+			flipTimerRef.current = null;
+		}
+		setAnimatingNewEntryId(newlyAddedEntryId);
+
+		const timer = window.setTimeout(() => {
+			setAnimatingNewEntryId(null);
+		}, 1450);
+		newEntryTimerRef.current = timer;
+
+		return () => {
+			window.clearTimeout(timer);
+			if (newEntryTimerRef.current === timer) {
+				newEntryTimerRef.current = null;
+			}
+		};
+	}, [newlyAddedEntryId]);
+
+	useEffect(() => {
+		return () => {
+			if (flipTimerRef.current !== null) {
+				window.clearTimeout(flipTimerRef.current);
+				flipTimerRef.current = null;
+			}
+			if (newEntryTimerRef.current !== null) {
+				window.clearTimeout(newEntryTimerRef.current);
+				newEntryTimerRef.current = null;
+			}
+		};
+	}, []);
+
+	const handleFilterSelect = (filter: LedgerHistoryFilter) => {
+		setInternalFilter(filter);
+		setCurrentPage(1);
+		setFlipState(null);
+		clearFlipTimer();
+		clearNewEntryAnimation();
+		onFilterChange?.(filter);
+	};
+
+	const handlePageTurn = (targetPage: number) => {
+		const clamped = Math.min(Math.max(targetPage, 1), totalPages);
+		if (clamped === safePage) return;
+
+		const direction: "next" | "prev" = clamped > safePage ? "next" : "prev";
+		const prefersReducedMotion =
+			typeof window !== "undefined" &&
+			window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+		setCurrentPage(clamped);
+		setExpandedId(null);
+		clearFlipTimer();
+		clearNewEntryAnimation();
+
+		if (prefersReducedMotion) {
+			setFlipState(null);
+			return;
+		}
+
+		flipCounterRef.current += 1;
+		setFlipState({
+			direction,
+			fromPage: safePage,
+			toPage: clamped,
+			id: flipCounterRef.current,
+		});
+
+		flipTimerRef.current = window.setTimeout(() => {
+			setFlipState(null);
+			flipTimerRef.current = null;
+		}, 690);
+	};
+
+	const stackLayers = totalPages >= 3 ? 2 : totalPages === 2 ? 1 : 0;
+
+	const basePage =
+		flipState?.direction === "prev"
+			? Math.min(flipState.fromPage, totalPages)
+			: safePage;
+	const leafPage = flipState
+		? Math.min(
+				flipState.direction === "next" ? flipState.fromPage : flipState.toPage,
+				totalPages,
+			)
+		: null;
+
+	const baseEntries = getEntriesForPage(basePage);
+	const leafEntries = leafPage !== null ? getEntriesForPage(leafPage) : null;
+
+	const renderNotebookPageContent = (
+		pageNumber: number,
+		pageEntries: LedgerHistoryEntry[],
+		interactive: boolean,
+	) => (
+		<>
+			{/* Notebook header */}
+			<div className="flex flex-wrap items-baseline justify-between gap-3 pl-12 pr-6 pt-5 pb-3.5">
+				<div className="flex items-baseline gap-2.5">
+					<h2 className="hand-display text-3xl leading-none font-bold tracking-tight text-[var(--paper-ink)]">
+						{title}
+					</h2>
+					{totalPages > 1 ? (
+						<span className="hand-note text-sm text-[var(--paper-muted)]">
+							p. {pageNumber}/{totalPages}
+						</span>
+					) : null}
+				</div>
+
+				{showFilterTabs ? (
+					<div
+						role="tablist"
+						aria-label="Filter recent history"
+						className="flex flex-wrap items-center gap-3"
+					>
+						{FILTER_OPTIONS.map((option) => {
+							const isActive = activeFilter === option.value;
+							return (
+								<button
+									key={option.value}
+									type="button"
+									tabIndex={interactive ? undefined : -1}
+									role="tab"
+									aria-selected={isActive}
+									onClick={
+										interactive
+											? () => handleFilterSelect(option.value)
+											: undefined
+									}
+									className={cn(
+										"cursor-pointer border-b-2 pb-0.5 text-xs font-bold transition-colors",
+										isActive
+											? "border-[var(--paper-ink)] text-[var(--paper-ink)]"
+											: "border-transparent text-[var(--paper-muted)] hover:border-[var(--paper-border-strong)] hover:text-[var(--paper-ink)]",
+									)}
+								>
+									{option.label}
+								</button>
+							);
+						})}
+					</div>
+				) : null}
+			</div>
+
+			<div
+				className="ml-12 mr-6 border-t border-[var(--paper-border-strong)]"
+				aria-hidden="true"
+			/>
+
+			<div className="grid">
+				{/* Invisible sizer maintaining exact height of `resolvedPageSize` rows across all pages */}
+				<ul
+					aria-hidden="true"
+					className="pointer-events-none invisible col-start-1 row-start-1 min-w-0 select-none divide-y divide-transparent pl-11 pr-4 py-1"
+				>
+					{Array.from(
+						{ length: resolvedPageSize },
+						(_, index) => `sizer-row-${index + 1}`,
+					).map((slotKey) => (
+						<li key={slotKey} className="py-1">
+							<div className="px-2 py-2.5">
+								<div className="flex items-center justify-between gap-3">
+									<div className="flex min-w-0 items-center gap-3">
+										<span className="h-8 w-8 shrink-0 border border-transparent" />
+										<div className="min-w-0">
+											<p className="text-sm font-bold">&nbsp;</p>
+											<p className="hand-note text-[0.95rem]">&nbsp;</p>
+										</div>
+									</div>
+									<div className="shrink-0 text-right">
+										<p className="hand-display text-2xl leading-none font-bold">
+											&nbsp;
+										</p>
+										<p className="mt-0.5 text-xs">&nbsp;</p>
+									</div>
+								</div>
+							</div>
+						</li>
+					))}
+				</ul>
+
+				<div className="col-start-1 row-start-1 flex min-w-0 flex-col">
+					{isLoading ? (
+						<output
+							aria-busy={interactive ? "true" : undefined}
+							aria-label={interactive ? "Loading recent history" : undefined}
+							className="block space-y-3 pl-12 pr-6 py-4"
+						>
+							{[0, 1, 2].map((skeleton) => (
+								<div
+									key={skeleton}
+									className="flex animate-pulse items-center justify-between gap-4 py-2"
+								>
+									<div className="flex items-center gap-3">
+										<div className="h-8 w-8 bg-black/10 dark:bg-white/10" />
+										<div className="space-y-2">
+											<div className="h-3.5 w-28 bg-black/10 dark:bg-white/10" />
+											<div className="h-3 w-40 bg-black/5 dark:bg-white/5" />
+										</div>
+									</div>
+									<div className="h-4 w-16 bg-black/10 dark:bg-white/10" />
+								</div>
+							))}
+						</output>
+					) : pageEntries.length === 0 ? (
+						<div className="flex flex-1 flex-col items-center justify-center pl-12 pr-6 py-10 text-center">
+							<Sparkles
+								className="h-5 w-5 text-[var(--paper-muted)]"
+								aria-hidden="true"
+							/>
+							<p className="hand-note mt-2.5 max-w-xs text-base text-[var(--paper-muted)]">
+								{activeFilter === "all" ? emptyTitle : "Nothing on this page."}
+							</p>
+						</div>
+					) : (
+						<ul className="divide-y divide-dashed divide-[var(--paper-border)] pl-11 pr-4 py-1">
+							{pageEntries.map((entry) => {
+								const progress = getEntryPaymentProgress(entry);
+								const effectiveAmount = progress.hasPayments
+									? progress.remainingAmount
+									: entry.amount;
+								const signedAmount = getSignedAmountForEntry(
+									entry.type,
+									effectiveAmount,
+								);
+								const isExpanded = interactive && expandedId === entry.id;
+								const isCleared =
+									entry.status === "settled" ||
+									(progress.hasPayments && progress.remainingAmount === 0);
+								const isNewlyWritten =
+									interactive &&
+									animatingNewEntryId !== null &&
+									entry.id === animatingNewEntryId;
+								const avatarTone = getFriendAvatarTone(entry.counterpartyName);
+
+								return (
+									<li
+										key={entry.id}
+										className={cn(
+											"relative py-1",
+											isNewlyWritten && "notebook-fresh-ink-glow",
+										)}
+									>
+										{isNewlyWritten ? (
+											<span
+												aria-hidden="true"
+												className="notebook-pen-glide pointer-events-none absolute top-1/2 z-20 -mt-2 text-[var(--paper-ink)]"
+											>
+												<PenTool className="h-4 w-4" />
+											</span>
+										) : null}
+										<button
+											type="button"
+											tabIndex={interactive ? undefined : -1}
+											aria-expanded={interactive ? isExpanded : undefined}
+											onClick={
+												interactive
+													? () => {
+															setExpandedId(isExpanded ? null : entry.id);
+															onSelectEntry?.(entry);
+														}
+													: undefined
+											}
+											className={cn(
+												"block w-full cursor-pointer px-2 py-2.5 text-left transition-colors hover:bg-[var(--paper-alt)]/55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--paper-ink)]",
+												isNewlyWritten && "notebook-ink-write",
+											)}
+										>
+											<div
+												className={cn(
+													"relative flex items-center justify-between gap-3",
+													isCleared && "opacity-70",
+												)}
+											>
+												{/* Hand-drawn uneven graphite pencil cross-out for cleared items */}
+												{isCleared
+													? (() => {
+															const strokes = buildPencilStrokePaths(entry.id);
+															return (
+																<svg
+																	aria-hidden="true"
+																	viewBox="0 0 400 18"
+																	preserveAspectRatio="none"
+																	className="pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-5 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--paper-ink)]"
+																>
+																	<g filter={`url(#${pencilFilterId})`}>
+																		<path
+																			d={strokes.primary}
+																			fill="none"
+																			stroke="currentColor"
+																			strokeOpacity="0.62"
+																			strokeWidth="1.95"
+																			strokeLinecap="round"
+																			strokeLinejoin="round"
+																		/>
+																		<path
+																			d={strokes.secondary}
+																			fill="none"
+																			stroke="currentColor"
+																			strokeOpacity="0.28"
+																			strokeWidth="1.05"
+																			strokeLinecap="round"
+																			strokeLinejoin="round"
+																			strokeDasharray="18 3 9 2 24 4"
+																		/>
+																	</g>
+																</svg>
+															);
+														})()
+													: null}
+
+												<div className="flex min-w-0 items-center gap-3">
+													<span
+														className={cn(
+															"flex h-8 w-8 shrink-0 items-center justify-center border border-[var(--paper-border-strong)] text-[11px] font-bold",
+															avatarTone,
+														)}
+													>
+														{getInitials(entry.counterpartyName)}
+													</span>
+													<div className="min-w-0">
+														<p className="truncate text-sm font-bold text-[var(--paper-ink)]">
+															{entry.counterpartyName}
+														</p>
+														<p className="hand-note truncate text-[0.95rem] text-[var(--paper-muted)]">
+															{entry.note}
+														</p>
+													</div>
+												</div>
+
+												{/* Dotted notebook leader line */}
+												<span
+													aria-hidden="true"
+													className="hidden h-px flex-1 border-b border-dotted border-[var(--paper-border-strong)] sm:block"
+												/>
+
+												<div className="flex shrink-0 items-center gap-2 text-right">
+													<div>
+														{progress.hasPayments ? (
+															<>
+																<p
+																	className={cn(
+																		"hand-display text-2xl leading-none font-bold tabular-nums",
+																		progress.remainingAmount === 0
+																			? "text-[var(--paper-muted)]"
+																			: signedAmount >= 0
+																				? "text-[var(--stamp-green)]"
+																				: "text-[var(--stamp-warm)]",
+																	)}
+																>
+																	{progress.remainingAmount === 0
+																		? formatLedgerCurrency(
+																				progress.totalAmount,
+																				currency,
+																				locale,
+																				{ compactDecimals: true },
+																			)
+																		: `${formatLedgerCurrency(
+																				progress.remainingAmount,
+																				currency,
+																				locale,
+																				{ compactDecimals: true },
+																			)} left`}
+																</p>
+																<p className="mt-0.5 text-xs text-[var(--paper-muted)] tabular-nums">
+																	{progress.remainingAmount === 0
+																		? "All paid"
+																		: `of ${formatLedgerCurrency(
+																				progress.totalAmount,
+																				currency,
+																				locale,
+																				{ compactDecimals: true },
+																			)}`}
+																</p>
+															</>
+														) : (
+															<>
+																<p
+																	className={cn(
+																		"hand-display text-2xl leading-none font-bold tabular-nums",
+																		isCleared
+																			? "text-[var(--paper-muted)]"
+																			: signedAmount >= 0
+																				? "text-[var(--stamp-green)]"
+																				: "text-[var(--stamp-warm)]",
+																	)}
+																>
+																	{formatLedgerCurrency(
+																		signedAmount,
+																		currency,
+																		locale,
+																		{ showSign: true, compactDecimals: true },
+																	)}
+																</p>
+																<p className="mt-0.5 text-xs text-[var(--paper-muted)]">
+																	{formatEntryDate(entry.occurredAt, locale)}
+																</p>
+															</>
+														)}
+													</div>
+													<ChevronDown
+														className={cn(
+															"h-4 w-4 text-[var(--paper-muted)] transition-transform duration-200",
+															isExpanded && "rotate-180",
+														)}
+														aria-hidden="true"
+													/>
+												</div>
+											</div>
+
+											{isExpanded ? (
+												<div className="mt-3 ml-0 space-y-2.5 border-l-2 border-dashed border-[var(--paper-border-strong)] bg-[var(--paper-alt)]/50 px-3.5 py-2.5 text-xs text-[var(--paper-muted)] sm:ml-11">
+													<p className="hand-note text-sm font-medium text-[var(--paper-ink)]">
+														{getEntryStorySummary(entry, currency, locale)}
+													</p>
+
+													{progress.hasPayments ? (
+														<>
+															<div
+																role="img"
+																aria-label={`${Math.round(progress.progressPercent)}% paid back`}
+																className="h-2 w-full overflow-hidden border border-[var(--paper-border-strong)] bg-[var(--paper)]"
+															>
+																<div
+																	className="h-full bg-[var(--stamp-green)] transition-[width] duration-300"
+																	style={{
+																		width: `${progress.progressPercent}%`,
+																	}}
+																/>
+															</div>
+
+															<ul className="space-y-2 pt-0.5">
+																{entry.payments?.map((payment) => (
+																	<li
+																		key={payment.id}
+																		className="flex items-center justify-between gap-2"
+																	>
+																		<span className="flex min-w-0 items-center gap-2">
+																			<span className="flex h-4 w-4 shrink-0 items-center justify-center border border-[var(--stamp-green)]/40 bg-[var(--stamp-green)]/12 text-[var(--stamp-green)]">
+																				<Check
+																					className="h-2.5 w-2.5 stroke-[2.5]"
+																					aria-hidden="true"
+																				/>
+																			</span>
+																			<span className="truncate text-[var(--paper-ink)]">
+																				Paid{" "}
+																				<span className="font-extrabold tabular-nums">
+																					{formatLedgerCurrency(
+																						payment.amount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)}
+																				</span>
+																				{payment.note
+																					? ` · ${payment.note}`
+																					: ""}
+																			</span>
+																		</span>
+																		<span className="shrink-0 text-[11px] font-semibold text-[var(--paper-muted)]">
+																			{formatEntryDate(payment.paidAt, locale)}
+																		</span>
+																	</li>
+																))}
+
+																{progress.remainingAmount > 0 ? (
+																	<li className="flex items-center justify-between gap-2 pt-0.5 text-[var(--paper-muted)]">
+																		<span className="flex items-center gap-2">
+																			<Circle
+																				className="h-3.5 w-3.5 shrink-0 opacity-55"
+																				aria-hidden="true"
+																			/>
+																			<span>
+																				<span className="font-extrabold text-[var(--paper-ink)] tabular-nums">
+																					{formatLedgerCurrency(
+																						progress.remainingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)}
+																				</span>{" "}
+																				still left
+																			</span>
+																		</span>
+																	</li>
+																) : null}
+															</ul>
+														</>
+													) : null}
+												</div>
+											) : null}
+										</button>
+									</li>
+								);
+							})}
+						</ul>
+					)}
+				</div>
+			</div>
+
+			{/* Notebook stack pagination */}
+			{totalPages > 1 ? (
+				<nav
+					aria-label={interactive ? "Notebook pages" : undefined}
+					className="mt-2 ml-12 mr-6 flex items-center justify-between gap-3 border-t border-dashed border-[var(--paper-border-strong)] pt-3"
+				>
+					<button
+						type="button"
+						tabIndex={interactive ? undefined : -1}
+						disabled={pageNumber <= 1}
+						onClick={
+							interactive ? () => handlePageTurn(safePage - 1) : undefined
+						}
+						className="receipt-btn inline-flex cursor-pointer items-center gap-1 bg-[var(--paper-alt)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+						Prev page
+					</button>
+
+					<div className="flex items-center gap-1.5">
+						{Array.from({ length: totalPages }, (_, index) => {
+							const pageNum = index + 1;
+							const isCurrent = pageNum === pageNumber;
+							return (
+								<button
+									key={pageNum}
+									type="button"
+									tabIndex={interactive ? undefined : -1}
+									aria-label={interactive ? `Page ${pageNum}` : undefined}
+									aria-current={interactive && isCurrent ? "page" : undefined}
+									onClick={
+										interactive ? () => handlePageTurn(pageNum) : undefined
+									}
+									className={cn(
+										"h-7 min-w-7 cursor-pointer px-1.5 text-xs font-bold transition-colors",
+										isCurrent
+											? "highlighter-mark highlighter-yellow text-[var(--paper-ink)] underline decoration-[var(--paper-ink)] decoration-2 underline-offset-4"
+											: "text-[var(--paper-muted)] hover:text-[var(--paper-ink)]",
+									)}
+								>
+									{pageNum}
+								</button>
+							);
+						})}
+					</div>
+
+					<button
+						type="button"
+						tabIndex={interactive ? undefined : -1}
+						disabled={pageNumber >= totalPages}
+						onClick={
+							interactive ? () => handlePageTurn(safePage + 1) : undefined
+						}
+						className="receipt-btn inline-flex cursor-pointer items-center gap-1 bg-[var(--paper-alt)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-40"
+					>
+						Next page
+						<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+					</button>
+				</nav>
+			) : null}
+		</>
+	);
+
+	return (
+		<div
+			className={cn(
+				"relative w-full",
+				stackLayers > 0 && "pb-3 pr-2",
+				className,
+			)}
+		>
+			{/* Back sheets in the notebook stack */}
+			{stackLayers >= 2 ? (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-0 translate-x-[8px] translate-y-[9px] rotate-[1.1deg] border border-[var(--paper-border)] bg-[var(--paper-alt)] opacity-85 shadow-sm"
+				/>
+			) : null}
+			{stackLayers >= 1 ? (
+				<div
+					aria-hidden="true"
+					className="pointer-events-none absolute inset-0 translate-x-[4px] translate-y-[5px] rotate-[0.55deg] border border-[var(--paper-border)] bg-[var(--paper)] opacity-95 shadow-sm"
+				/>
+			) : null}
+
+			<div className="notebook-flip-stage relative z-10 w-full">
+				{/* Shared graphite-tooth SVG filter for uneven pencil cross-out strokes */}
+				<svg
+					aria-hidden="true"
+					width="0"
+					height="0"
+					className="pointer-events-none absolute"
+				>
+					<defs>
+						<filter
+							id={pencilFilterId}
+							x="-5%"
+							y="-40%"
+							width="110%"
+							height="180%"
+						>
+							<feTurbulence
+								type="fractalNoise"
+								baseFrequency="0.65 1.8"
+								numOctaves="3"
+								seed="7"
+								result="grain"
+							/>
+							<feDisplacementMap
+								in="SourceGraphic"
+								in2="grain"
+								scale="2.4"
+								xChannelSelector="R"
+								yChannelSelector="G"
+								result="roughened"
+							/>
+							<feComponentTransfer in="roughened">
+								<feFuncA type="gamma" amplitude="0.95" exponent="1.25" />
+							</feComponentTransfer>
+						</filter>
+					</defs>
+				</svg>
+
+				<ReceiptPaper
+					paperStyle="notebook"
+					ariaLabel={title}
+					bodyClassName="pb-4"
+				>
+					{renderNotebookPageContent(basePage, baseEntries, true)}
+				</ReceiptPaper>
+
+				{/* Cast shadow sweeping across the underlying page during a notebook flip */}
+				{flipState ? (
+					<div
+						key={`flip-shadow-${flipState.id}`}
+						aria-hidden="true"
+						className={cn(
+							"pointer-events-none absolute inset-0 z-20",
+							flipState.direction === "next"
+								? "notebook-flip-shadow-next"
+								: "notebook-flip-shadow-prev",
+						)}
+					/>
+				) : null}
+
+				{/* 3-segment flexible notebook leaf bending around the left spine */}
+				{flipState && leafPage !== null && leafEntries !== null
+					? (() => {
+							const isNext = flipState.direction === "next";
+							const sheenClass = isNext
+								? "notebook-flip-sheen-next"
+								: "notebook-flip-sheen-prev";
+							const leafContent = renderNotebookPageContent(
+								leafPage,
+								leafEntries,
+								false,
+							);
+
+							const renderSliceFaces = (segIndex: 0 | 1 | 2) => {
+								const frontLeft = `${-segIndex * 100}%`;
+								const backLeft = `${-(2 - segIndex) * 100}%`;
+								const seamOverlap = segIndex < 2 ? "-right-[0.5px]" : "right-0";
+
+								return (
+									<>
+										{/* Front face slice */}
+										<div
+											className={cn(
+												"notebook-flip-face pointer-events-none absolute inset-y-0 left-0 overflow-hidden",
+												seamOverlap,
+											)}
+										>
+											<div
+												className="notebook-flip-sheet-front font-sans absolute inset-y-0 w-[300%] border border-[var(--paper-border)] pb-4 text-[var(--paper-ink)]"
+												style={{ left: frontLeft }}
+											>
+												{leafContent}
+												<div
+													className={cn(
+														"pointer-events-none absolute inset-0",
+														sheenClass,
+													)}
+												/>
+											</div>
+										</div>
+
+										{/* Reverse face slice (visible past 90deg) */}
+										<div
+											className={cn(
+												"notebook-flip-face pointer-events-none absolute inset-y-0 left-0 overflow-hidden",
+												seamOverlap,
+											)}
+											style={{ transform: "rotateY(180deg)" }}
+										>
+											<div
+												className="notebook-flip-sheet-back absolute inset-y-0 w-[300%] border border-[var(--paper-border)]"
+												style={{ left: backLeft }}
+											/>
+										</div>
+									</>
+								);
+							};
+
+							return (
+								<div
+									key={`flip-leaf-${flipState.id}`}
+									aria-hidden="true"
+									className={cn(
+										"notebook-flip-root pointer-events-none absolute inset-y-0 left-0 z-30 w-[33.3334%]",
+										isNext
+											? "notebook-flip-seg1-next"
+											: "notebook-flip-seg1-prev",
+									)}
+								>
+									{renderSliceFaces(0)}
+
+									{/* Middle bending segment */}
+									<div
+										className={cn(
+											"notebook-flip-seg pointer-events-none absolute inset-y-0 left-full w-full",
+											isNext
+												? "notebook-flip-seg2-next"
+												: "notebook-flip-seg2-prev",
+										)}
+									>
+										{renderSliceFaces(1)}
+
+										{/* Outer curling edge segment */}
+										<div
+											className={cn(
+												"notebook-flip-seg pointer-events-none absolute inset-y-0 left-full w-full",
+												isNext
+													? "notebook-flip-seg3-next"
+													: "notebook-flip-seg3-prev",
+											)}
+										>
+											{renderSliceFaces(2)}
+										</div>
+									</div>
+								</div>
+							);
+						})()
+					: null}
+			</div>
+		</div>
+	);
+}

@@ -1,0 +1,429 @@
+import { useEffect, useRef } from "react";
+import * as THREE from "three";
+import { cn } from "#/lib/utils";
+import {
+	PAPER_FRAGMENT_SHADER,
+	PAPER_VERTEX_SHADER,
+} from "./shaders/paperShader";
+
+export type PaperStyle = "receipt" | "sticky" | "notebook";
+
+export interface PaperShaderCanvasProps {
+	/** Visual paper type: torn receipt, Post-it sticky note, or ruled notebook page */
+	paperStyle?: PaperStyle;
+	/** Render a procedural hand-ripped edge along the bottom */
+	tornBottom?: boolean;
+	/** Render a procedural hand-ripped edge along the top */
+	tornTop?: boolean;
+	/** Carve semicircular ticket-stub notches into the left & right edges */
+	ticketNotches?: boolean;
+	/** Irregularity/amplitude of the ripped paper edge (0 to 2) */
+	tearRoughness?: number;
+	/** Deterministic seed so each paper sheet has a unique tear */
+	tearSeed?: number;
+	/** Intensity of procedural paper fiber grain (0 to 1) */
+	grainStrength?: number;
+	/** Intensity of soft warm lamp sheen following the cursor (0 to 1) */
+	lightStrength?: number;
+	/** Animation speed multiplier (0 pauses time drift) */
+	motionSpeed?: number;
+	/** Canvas bleed padding [left, bottom, right, top] in CSS px for shadow & tear */
+	padding?: [number, number, number, number];
+	className?: string;
+}
+
+interface PaperPalette {
+	base: THREE.Color;
+	fiber: THREE.Color;
+	deckle: THREE.Color;
+	glow: THREE.Color;
+	edge: THREE.Color;
+	rule: THREE.Color;
+	margin: THREE.Color;
+	shadow: THREE.Color;
+	shadowAlpha: number;
+}
+
+const LIGHT_PALETTES: Record<PaperStyle, PaperPalette> = {
+	receipt: {
+		base: new THREE.Color("#faf6ed"),
+		fiber: new THREE.Color("#f3ece0"),
+		deckle: new THREE.Color("#fffefb"),
+		glow: new THREE.Color("#fdfbf6"),
+		edge: new THREE.Color("#8b7b66"),
+		rule: new THREE.Color("#8ca6b8"),
+		margin: new THREE.Color("#c97b6d"),
+		shadow: new THREE.Color("#4a3a26"),
+		shadowAlpha: 0.14,
+	},
+	sticky: {
+		base: new THREE.Color("#fbf1b6"),
+		fiber: new THREE.Color("#f2e49a"),
+		deckle: new THREE.Color("#fef8d4"),
+		glow: new THREE.Color("#fff9d8"),
+		edge: new THREE.Color("#c4b26b"),
+		rule: new THREE.Color("#d0be78"),
+		margin: new THREE.Color("#d0be78"),
+		shadow: new THREE.Color("#524221"),
+		shadowAlpha: 0.16,
+	},
+	notebook: {
+		base: new THREE.Color("#fcf9f2"),
+		fiber: new THREE.Color("#f2eadb"),
+		deckle: new THREE.Color("#ffffff"),
+		glow: new THREE.Color("#fffdf8"),
+		edge: new THREE.Color("#9e8e79"),
+		rule: new THREE.Color("#7f9fb8"),
+		margin: new THREE.Color("#cf7a6c"),
+		shadow: new THREE.Color("#473926"),
+		shadowAlpha: 0.13,
+	},
+};
+
+const DARK_PALETTES: Record<PaperStyle, PaperPalette> = {
+	receipt: {
+		base: new THREE.Color("#26231f"),
+		fiber: new THREE.Color("#2c2823"),
+		deckle: new THREE.Color("#3a342c"),
+		glow: new THREE.Color("#312c26"),
+		edge: new THREE.Color("#6b6256"),
+		rule: new THREE.Color("#5f7382"),
+		margin: new THREE.Color("#945a50"),
+		shadow: new THREE.Color("#0b0907"),
+		shadowAlpha: 0.36,
+	},
+	sticky: {
+		base: new THREE.Color("#3b341e"),
+		fiber: new THREE.Color("#453d24"),
+		deckle: new THREE.Color("#4f462a"),
+		glow: new THREE.Color("#4a4126"),
+		edge: new THREE.Color("#6e623d"),
+		rule: new THREE.Color("#6e623d"),
+		margin: new THREE.Color("#6e623d"),
+		shadow: new THREE.Color("#090805"),
+		shadowAlpha: 0.42,
+	},
+	notebook: {
+		base: new THREE.Color("#25221e"),
+		fiber: new THREE.Color("#2d2924"),
+		deckle: new THREE.Color("#38332c"),
+		glow: new THREE.Color("#302c26"),
+		edge: new THREE.Color("#635b50"),
+		rule: new THREE.Color("#5c7487"),
+		margin: new THREE.Color("#995a50"),
+		shadow: new THREE.Color("#0a0806"),
+		shadowAlpha: 0.36,
+	},
+};
+
+function paperStyleToIndex(style: PaperStyle): number {
+	if (style === "sticky") return 1;
+	if (style === "notebook") return 2;
+	return 0;
+}
+
+function readIsDark(): boolean {
+	if (typeof document === "undefined") return false;
+	return document.documentElement.classList.contains("dark");
+}
+
+function getPalette(style: PaperStyle, isDark: boolean): PaperPalette {
+	return isDark ? DARK_PALETTES[style] : LIGHT_PALETTES[style];
+}
+
+export function PaperShaderCanvas({
+	paperStyle = "receipt",
+	tornBottom = true,
+	tornTop = false,
+	ticketNotches = false,
+	tearRoughness = 1,
+	tearSeed = 1.7,
+	grainStrength = 0.09,
+	lightStrength = 0.07,
+	motionSpeed = 0.6,
+	padding = [10, 18, 10, 8],
+	className,
+}: PaperShaderCanvasProps) {
+	const hostRef = useRef<HTMLDivElement | null>(null);
+	const paramsRef = useRef({
+		paperStyle,
+		tornBottom,
+		tornTop,
+		ticketNotches,
+		tearRoughness,
+		tearSeed,
+		grainStrength,
+		lightStrength,
+		motionSpeed,
+		padding,
+	});
+	const uniformsRef = useRef<{
+		uTime: { value: number };
+		uResolution: { value: THREE.Vector2 };
+		uMouse: { value: THREE.Vector2 };
+		uRippleOrigin: { value: THREE.Vector2 };
+		uRippleTime: { value: number };
+		uGrainStrength: { value: number };
+		uLightStrength: { value: number };
+		uTornBottom: { value: number };
+		uTornTop: { value: number };
+		uTicketNotches: { value: number };
+		uTearRoughness: { value: number };
+		uSeed: { value: number };
+		uPaperStyle: { value: number };
+		uPadding: { value: THREE.Vector4 };
+		uBaseColor: { value: THREE.Color };
+		uFiberColor: { value: THREE.Color };
+		uDeckleColor: { value: THREE.Color };
+		uGlowColor: { value: THREE.Color };
+		uEdgeColor: { value: THREE.Color };
+		uRuleColor: { value: THREE.Color };
+		uMarginColor: { value: THREE.Color };
+		uShadowColor: { value: THREE.Color };
+		uShadowAlpha: { value: number };
+	} | null>(null);
+	const syncSizeRef = useRef<(() => void) | null>(null);
+	const syncPaletteRef = useRef<(() => void) | null>(null);
+
+	const [padL, padB, padR, padT] = padding;
+
+	useEffect(() => {
+		paramsRef.current = {
+			paperStyle,
+			tornBottom,
+			tornTop,
+			ticketNotches,
+			tearRoughness,
+			tearSeed,
+			grainStrength,
+			lightStrength,
+			motionSpeed,
+			padding: [padL, padB, padR, padT],
+		};
+		if (!uniformsRef.current) return;
+		uniformsRef.current.uPaperStyle.value = paperStyleToIndex(paperStyle);
+		uniformsRef.current.uTornBottom.value = tornBottom ? 1 : 0;
+		uniformsRef.current.uTornTop.value = tornTop ? 1 : 0;
+		uniformsRef.current.uTicketNotches.value = ticketNotches ? 1 : 0;
+		uniformsRef.current.uTearRoughness.value = tearRoughness;
+		uniformsRef.current.uSeed.value = tearSeed;
+		uniformsRef.current.uGrainStrength.value = grainStrength;
+		uniformsRef.current.uLightStrength.value = lightStrength;
+		uniformsRef.current.uPadding.value.set(padL, padB, padR, padT);
+		syncPaletteRef.current?.();
+		syncSizeRef.current?.();
+	}, [
+		paperStyle,
+		tornBottom,
+		tornTop,
+		ticketNotches,
+		tearRoughness,
+		tearSeed,
+		grainStrength,
+		lightStrength,
+		motionSpeed,
+		padL,
+		padB,
+		padR,
+		padT,
+	]);
+
+	useEffect(() => {
+		const host = hostRef.current;
+		if (!host || typeof window === "undefined") return;
+
+		let renderer: THREE.WebGLRenderer;
+		try {
+			renderer = new THREE.WebGLRenderer({
+				alpha: true,
+				antialias: true,
+				premultipliedAlpha: false,
+				powerPreference: "low-power",
+			});
+		} catch {
+			return;
+		}
+
+		renderer.setClearColor(0x000000, 0);
+		renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+		renderer.domElement.style.width = "100%";
+		renderer.domElement.style.height = "100%";
+		renderer.domElement.style.display = "block";
+		host.appendChild(renderer.domElement);
+
+		const scene = new THREE.Scene();
+		const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+		const p = paramsRef.current;
+		const initialPalette = getPalette(p.paperStyle, readIsDark());
+		const uniforms = {
+			uTime: { value: 0 },
+			uResolution: {
+				value: new THREE.Vector2(
+					Math.max(host.clientWidth, 1),
+					Math.max(host.clientHeight, 1),
+				),
+			},
+			uMouse: { value: new THREE.Vector2(0.5, 0.5) },
+			uRippleOrigin: { value: new THREE.Vector2(0.5, 0.5) },
+			uRippleTime: { value: -10 },
+			uGrainStrength: { value: p.grainStrength },
+			uLightStrength: { value: p.lightStrength },
+			uTornBottom: { value: p.tornBottom ? 1 : 0 },
+			uTornTop: { value: p.tornTop ? 1 : 0 },
+			uTicketNotches: { value: p.ticketNotches ? 1 : 0 },
+			uTearRoughness: { value: p.tearRoughness },
+			uSeed: { value: p.tearSeed },
+			uPaperStyle: { value: paperStyleToIndex(p.paperStyle) },
+			uPadding: {
+				value: new THREE.Vector4(
+					p.padding[0],
+					p.padding[1],
+					p.padding[2],
+					p.padding[3],
+				),
+			},
+			uBaseColor: { value: initialPalette.base.clone() },
+			uFiberColor: { value: initialPalette.fiber.clone() },
+			uDeckleColor: { value: initialPalette.deckle.clone() },
+			uGlowColor: { value: initialPalette.glow.clone() },
+			uEdgeColor: { value: initialPalette.edge.clone() },
+			uRuleColor: { value: initialPalette.rule.clone() },
+			uMarginColor: { value: initialPalette.margin.clone() },
+			uShadowColor: { value: initialPalette.shadow.clone() },
+			uShadowAlpha: { value: initialPalette.shadowAlpha },
+		};
+		uniformsRef.current = uniforms;
+
+		const geometry = new THREE.PlaneGeometry(2, 2);
+		const material = new THREE.ShaderMaterial({
+			vertexShader: PAPER_VERTEX_SHADER,
+			fragmentShader: PAPER_FRAGMENT_SHADER,
+			uniforms,
+			transparent: true,
+			depthWrite: false,
+			depthTest: false,
+		});
+		const mesh = new THREE.Mesh(geometry, material);
+		scene.add(mesh);
+
+		const targetMouse = new THREE.Vector2(0.5, 0.5);
+		const prefersReducedMotion = window.matchMedia(
+			"(prefers-reduced-motion: reduce)",
+		).matches;
+
+		const renderOnce = () => {
+			renderer.render(scene, camera);
+		};
+
+		const syncSize = () => {
+			const width = Math.max(host.clientWidth, 1);
+			const height = Math.max(host.clientHeight, 1);
+			renderer.setSize(width, height, false);
+			uniforms.uResolution.value.set(width, height);
+			renderOnce();
+		};
+		syncSizeRef.current = syncSize;
+
+		const syncPalette = () => {
+			const palette = getPalette(paramsRef.current.paperStyle, readIsDark());
+			uniforms.uBaseColor.value.copy(palette.base);
+			uniforms.uFiberColor.value.copy(palette.fiber);
+			uniforms.uDeckleColor.value.copy(palette.deckle);
+			uniforms.uGlowColor.value.copy(palette.glow);
+			uniforms.uEdgeColor.value.copy(palette.edge);
+			uniforms.uRuleColor.value.copy(palette.rule);
+			uniforms.uMarginColor.value.copy(palette.margin);
+			uniforms.uShadowColor.value.copy(palette.shadow);
+			uniforms.uShadowAlpha.value = palette.shadowAlpha;
+			renderOnce();
+		};
+		syncPaletteRef.current = syncPalette;
+
+		syncSize();
+		const resizeObserver = new ResizeObserver(syncSize);
+		resizeObserver.observe(host);
+
+		const themeObserver = new MutationObserver(syncPalette);
+		themeObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
+
+		const parentEl = host.parentElement;
+		const handlePointerMove = (event: PointerEvent) => {
+			const rect = host.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) return;
+			const x = (event.clientX - rect.left) / rect.width;
+			const y = 1 - (event.clientY - rect.top) / rect.height;
+			targetMouse.set(Math.min(Math.max(x, 0), 1), Math.min(Math.max(y, 0), 1));
+		};
+
+		const handlePointerDown = (event: PointerEvent) => {
+			const rect = host.getBoundingClientRect();
+			if (rect.width <= 0 || rect.height <= 0) return;
+			const x = (event.clientX - rect.left) / rect.width;
+			const y = 1 - (event.clientY - rect.top) / rect.height;
+			uniforms.uRippleOrigin.value.set(x, y);
+			uniforms.uRippleTime.value = uniforms.uTime.value;
+		};
+
+		parentEl?.addEventListener("pointermove", handlePointerMove, {
+			passive: true,
+		});
+		parentEl?.addEventListener("pointerdown", handlePointerDown, {
+			passive: true,
+		});
+
+		let rafId = 0;
+		let lastTimestamp = performance.now();
+
+		const renderFrame = (now: number) => {
+			const deltaSeconds = Math.min((now - lastTimestamp) / 1000, 0.1);
+			lastTimestamp = now;
+
+			uniforms.uTime.value += deltaSeconds * paramsRef.current.motionSpeed;
+			uniforms.uMouse.value.lerp(targetMouse, 0.08);
+			renderer.render(scene, camera);
+
+			rafId = window.requestAnimationFrame(renderFrame);
+		};
+
+		if (prefersReducedMotion) {
+			renderOnce();
+		} else {
+			rafId = window.requestAnimationFrame(renderFrame);
+		}
+
+		return () => {
+			if (rafId) window.cancelAnimationFrame(rafId);
+			resizeObserver.disconnect();
+			themeObserver.disconnect();
+			parentEl?.removeEventListener("pointermove", handlePointerMove);
+			parentEl?.removeEventListener("pointerdown", handlePointerDown);
+			geometry.dispose();
+			material.dispose();
+			renderer.dispose();
+			if (renderer.domElement.parentNode === host) {
+				host.removeChild(renderer.domElement);
+			}
+			uniformsRef.current = null;
+			syncSizeRef.current = null;
+			syncPaletteRef.current = null;
+		};
+	}, []);
+
+	return (
+		<div
+			ref={hostRef}
+			aria-hidden="true"
+			style={{
+				left: -padL,
+				bottom: -padB,
+				right: -padR,
+				top: -padT,
+			}}
+			className={cn("pointer-events-none absolute overflow-visible", className)}
+		/>
+	);
+}
