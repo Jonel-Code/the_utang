@@ -140,7 +140,7 @@ export class QueryBuilder<
 	where(conditions: Partial<TableSelect<TTable>>): this;
 	where(
 		columnOrMap: ColumnKey<TTable> | Partial<TableSelect<TTable>>,
-		...rest: [unknown] | [WhereOperator, unknown]
+		...rest: [] | [unknown] | [WhereOperator, unknown]
 	): this {
 		if (typeof columnOrMap === "object" && columnOrMap !== null) {
 			for (const [key, val] of Object.entries(columnOrMap)) {
