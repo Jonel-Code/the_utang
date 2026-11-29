@@ -1,0 +1,12 @@
+allowBuilds:
+  core-js: false
+  esbuild: true
+  lightningcss: true
+  sharp: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@tanstack/react-start-rsc@0.1.69'
+  - '@tanstack/react-start@1.170.0'
+  - '@tanstack/router-generator@1.169.0'
+  - '@tanstack/router-plugin@1.170.0'
+  - '@tanstack/start-plugin-core@1.173.0'
