@@ -11,6 +11,8 @@ export class User extends Model<typeof users> {
 	declare name: string;
 	declare handle: string;
 	declare email: string;
+	declare emailVerified: boolean;
+	declare passwordHash: string | null;
 	declare avatarUrl: string | null;
 	declare readonly createdAt: Date;
 	declare updatedAt: Date;

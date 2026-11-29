@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
 import {
+	boolean,
 	index,
 	numeric,
 	pgEnum,
@@ -38,6 +39,8 @@ export const users = pgTable("users", {
 	name: varchar("name", { length: 255 }).notNull(),
 	handle: varchar("handle", { length: 64 }).notNull().unique(),
 	email: varchar("email", { length: 255 }).notNull().unique(),
+	emailVerified: boolean("email_verified").default(false).notNull(),
+	passwordHash: text("password_hash"),
 	avatarUrl: text("avatar_url"),
 	createdAt: timestamp("created_at", { withTimezone: true })
 		.defaultNow()
@@ -46,6 +49,30 @@ export const users = pgTable("users", {
 		.defaultNow()
 		.notNull(),
 });
+
+export const sessions = pgTable(
+	"sessions",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		userId: uuid("user_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		userAgent: text("user_agent"),
+		ipAddress: varchar("ip_address", { length: 64 }),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [
+		index("sessions_user_idx").on(table.userId),
+		index("sessions_expires_idx").on(table.expiresAt),
+	],
+);
 
 export const contracts = pgTable(
 	"contracts",
@@ -122,10 +149,18 @@ export const transactions = pgTable(
 );
 
 export const usersRelations = relations(users, ({ many }) => ({
+	sessions: many(sessions),
 	contractsAsLender: many(contracts, { relationName: "lender" }),
 	contractsAsBorrower: many(contracts, { relationName: "borrower" }),
 	sentTransactions: many(transactions, { relationName: "fromUser" }),
 	receivedTransactions: many(transactions, { relationName: "toUser" }),
+}));
+
+export const sessionsRelations = relations(sessions, ({ one }) => ({
+	user: one(users, {
+		fields: [sessions.userId],
+		references: [users.id],
+	}),
 }));
 
 export const contractsRelations = relations(contracts, ({ one, many }) => ({
@@ -161,6 +196,9 @@ export const transactionsRelations = relations(transactions, ({ one }) => ({
 
 export type UserRecord = typeof users.$inferSelect;
 export type NewUserRecord = typeof users.$inferInsert;
+
+export type SessionRecord = typeof sessions.$inferSelect;
+export type NewSessionRecord = typeof sessions.$inferInsert;
 
 export type ContractRecord = typeof contracts.$inferSelect;
 export type NewContractRecord = typeof contracts.$inferInsert;

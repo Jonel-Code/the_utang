@@ -1,4 +1,17 @@
 export {
+	type AuthSessionResult,
+	type AuthUser,
+	authService,
+	type ChangePasswordInput,
+	type LoginInput,
+	normalizeHandle,
+	type SessionContext,
+	type SignupInput,
+	toAuthUser,
+	type UpdateProfileInput,
+	validateHandle,
+} from "./auth.service.ts";
+export {
 	type CreateContractInput,
 	contractService,
 	type ListContractsFilter,

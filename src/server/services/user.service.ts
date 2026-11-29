@@ -2,6 +2,8 @@ import { User } from "#/models/index.ts";
 import type { NewUserRecord, UserRecord } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
 
+export type PublicUserRecord = Omit<UserRecord, "passwordHash">;
+
 export type CreateUserInput = Pick<
 	NewUserRecord,
 	"name" | "handle" | "email" | "avatarUrl"
@@ -9,33 +11,38 @@ export type CreateUserInput = Pick<
 
 export type UpdateUserInput = Partial<CreateUserInput>;
 
+function toPublicUser(user: UserRecord): PublicUserRecord {
+	const { passwordHash: _omitted, ...safe } = user;
+	return safe;
+}
+
 export const userService = {
-	async list(): Promise<UserRecord[]> {
+	async list(): Promise<PublicUserRecord[]> {
 		const rows = await User.latest().get();
-		return rows.map((user) => user.toJSON());
+		return rows.map((user) => toPublicUser(user.toJSON()));
 	},
 
-	async getById(id: string): Promise<UserRecord> {
+	async getById(id: string): Promise<PublicUserRecord> {
 		const user = await User.find(id);
 		if (!user) {
 			throw new ServiceError("NOT_FOUND", `User "${id}" not found.`);
 		}
-		return user.toJSON();
+		return toPublicUser(user.toJSON());
 	},
 
-	async findByEmail(email: string): Promise<UserRecord | null> {
+	async findByEmail(email: string): Promise<PublicUserRecord | null> {
 		const user = await User.findByEmail(email.trim().toLowerCase());
-		return user ? user.toJSON() : null;
+		return user ? toPublicUser(user.toJSON()) : null;
 	},
 
-	async findByHandle(handle: string): Promise<UserRecord | null> {
+	async findByHandle(handle: string): Promise<PublicUserRecord | null> {
 		const user = await User.findByHandle(handle.trim());
-		return user ? user.toJSON() : null;
+		return user ? toPublicUser(user.toJSON()) : null;
 	},
 
-	async create(input: CreateUserInput): Promise<UserRecord> {
+	async create(input: CreateUserInput): Promise<PublicUserRecord> {
 		const name = input.name.trim();
-		const handle = input.handle.trim();
+		const handle = input.handle.trim().toLowerCase();
 		const email = input.email.trim().toLowerCase();
 
 		if (!name || !handle || !email) {
@@ -66,10 +73,10 @@ export const userService = {
 			email,
 			avatarUrl: input.avatarUrl ?? null,
 		});
-		return created.toJSON();
+		return toPublicUser(created.toJSON());
 	},
 
-	async update(id: string, input: UpdateUserInput): Promise<UserRecord> {
+	async update(id: string, input: UpdateUserInput): Promise<PublicUserRecord> {
 		const user = await User.find(id);
 		if (!user) {
 			throw new ServiceError("NOT_FOUND", `User "${id}" not found.`);
@@ -77,13 +84,14 @@ export const userService = {
 
 		const patch: UpdateUserInput = {};
 		if (input.name !== undefined) patch.name = input.name.trim();
-		if (input.handle !== undefined) patch.handle = input.handle.trim();
+		if (input.handle !== undefined)
+			patch.handle = input.handle.trim().toLowerCase();
 		if (input.email !== undefined)
 			patch.email = input.email.trim().toLowerCase();
 		if (input.avatarUrl !== undefined) patch.avatarUrl = input.avatarUrl;
 
 		const updated = await user.update(patch);
-		return updated.toJSON();
+		return toPublicUser(updated.toJSON());
 	},
 
 	async remove(id: string): Promise<{ deleted: boolean }> {
