@@ -16,6 +16,11 @@ import {
 } from "react";
 import { cn } from "#/lib/utils";
 import {
+	type LedgerUpdateRequestController,
+	useOptionalLedgerDeskController,
+	useOptionalStoreSnapshot,
+} from "./controllers";
+import {
 	formatLedgerCurrency,
 	getFriendAvatarTone,
 	getInitials,
@@ -29,6 +34,8 @@ const useIsomorphicLayoutEffect =
 export type LedgerUpdateRequestAction = "approve" | "decline" | "cancel";
 
 export interface LedgerUpdateRequestCardProps {
+	/** Optional external controller for scripting, scrolling & configuring hooks outside JSX */
+	controller?: LedgerUpdateRequestController;
 	/** Single friend request (backwards compatible) */
 	request?: LedgerUpdateRequest | null;
 	/** Stack of friend requests; takes precedence over single `request` when provided */
@@ -262,23 +269,48 @@ function ReceiptContent({
 }
 
 export function LedgerUpdateRequestCard({
+	controller: propController,
 	request,
-	requests,
-	currency = "USD",
-	locale = "en-US",
-	isSubmitting = false,
-	newlyAddedRequestId = null,
-	newlyAddedRequestNonce = 0,
-	onActionSubmit,
-	onApprove,
-	onDecline,
-	onCancel,
+	requests: propRequests,
+	currency: propCurrency,
+	locale: propLocale,
+	isSubmitting: propIsSubmitting,
+	newlyAddedRequestId: propNewlyAddedRequestId,
+	newlyAddedRequestNonce: propNewlyAddedRequestNonce,
+	onActionSubmit: propOnActionSubmit,
+	onApprove: propOnApprove,
+	onDecline: propOnDecline,
+	onCancel: propOnCancel,
 	className,
 }: LedgerUpdateRequestCardProps) {
+	const deskController = useOptionalLedgerDeskController();
+	const controller = propController ?? deskController?.requests;
+	const controllerState = useOptionalStoreSnapshot(controller?.store);
+	const controllerHooks = controller?.getHooks();
+
+	const currency = propCurrency ?? controllerState?.currency ?? "USD";
+	const locale = propLocale ?? controllerState?.locale ?? "en-US";
+	const isSubmitting =
+		propIsSubmitting ?? controllerState?.isSubmitting ?? false;
+	const newlyAddedRequestId =
+		propNewlyAddedRequestId !== undefined
+			? propNewlyAddedRequestId
+			: (controllerState?.highlightedRequest?.id ?? null);
+	const newlyAddedRequestNonce =
+		propNewlyAddedRequestNonce !== undefined
+			? propNewlyAddedRequestNonce
+			: (controllerState?.highlightedRequest?.nonce ?? 0);
+
+	const onActionSubmit = propOnActionSubmit ?? controllerHooks?.onActionSubmit;
+	const onApprove = propOnApprove ?? controllerHooks?.onApprove;
+	const onDecline = propOnDecline ?? controllerHooks?.onDecline;
+	const onCancel = propOnCancel ?? controllerHooks?.onCancel;
+
 	const stack = useMemo(() => {
-		if (requests !== undefined) return requests;
-		return request ? [request] : [];
-	}, [requests, request]);
+		if (propRequests !== undefined) return propRequests;
+		if (request !== undefined) return request ? [request] : [];
+		return controllerState?.requests ?? [];
+	}, [propRequests, request, controllerState?.requests]);
 
 	const [activeIndex, setActiveIndex] = useState(0);
 	const [entryMotion, setEntryMotion] = useState<EntryMotion>(null);
@@ -299,6 +331,14 @@ export function LedgerUpdateRequestCard({
 	const actionTimerRef = useRef<number | null>(null);
 	const exitCompletedRef = useRef(false);
 	const lastDropKeyRef = useRef<string | null>(null);
+	const lastCommandNonceRef = useRef<number>(
+		controllerState?.command?.nonce ?? 0,
+	);
+	const commandHandlersRef = useRef<{
+		cycleStack: (dir: "next" | "prev") => void;
+		goToIndex: (index: number) => void;
+		triggerAction: (action: ExitAction) => void;
+	} | null>(null);
 
 	const total = stack.length;
 	const safeIndex = total > 0 ? Math.min(activeIndex, total - 1) : 0;
@@ -342,6 +382,23 @@ export function LedgerUpdateRequestCard({
 			}
 		};
 	}, []);
+
+	// Execute imperative commands issued on the external controller (next/prev/goTo/triggerAction)
+	useEffect(() => {
+		const cmd = controllerState?.command;
+		if (!cmd || cmd.nonce <= lastCommandNonceRef.current) return;
+		lastCommandNonceRef.current = cmd.nonce;
+
+		const handlers = commandHandlersRef.current;
+		if (!handlers) return;
+		if (cmd.type === "next" || cmd.type === "prev") {
+			handlers.cycleStack(cmd.type);
+		} else if (cmd.type === "goTo") {
+			handlers.goToIndex(cmd.index);
+		} else if (cmd.type === "action") {
+			handlers.triggerAction(cmd.action);
+		}
+	}, [controllerState?.command]);
 
 	if (!activeRequest) {
 		return null;
@@ -481,10 +538,25 @@ export function LedgerUpdateRequestCard({
 		exitingAction !== null ? 0 : total >= 3 ? 2 : total === 2 ? 1 : 0;
 	const acceptPeekingDepth = isAcceptingOut && remainingCount >= 2 ? 1 : 0;
 
+	commandHandlersRef.current = {
+		cycleStack,
+		goToIndex: (index: number) => {
+			if (total <= 0 || isLocked) return;
+			const clamped = Math.max(0, Math.min(index, total - 1));
+			setEntryMotion(clamped >= safeIndex ? "next" : "prev");
+			setMotionTick((prev) => prev + 1);
+			setActiveIndex(clamped);
+		},
+		triggerAction: (action: ExitAction) => {
+			void handleTriggerAction(action);
+		},
+	};
+
 	return (
 		<div
+			ref={controller?.attachContainer}
 			className={cn(
-				"rise-in relative w-full",
+				"rise-in relative w-full scroll-mt-8",
 				(idlePeekingDepth > 0 || acceptPeekingDepth > 0) && "pb-3",
 				isCollapsingLastAccept && "receipt-slot-collapse",
 				className,

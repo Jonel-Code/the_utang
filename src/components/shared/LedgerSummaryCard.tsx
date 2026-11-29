@@ -1,6 +1,11 @@
 import { CheckCircle2, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "#/lib/utils";
+import {
+	type LedgerSummaryController,
+	useOptionalLedgerDeskController,
+	useOptionalStoreSnapshot,
+} from "./controllers";
 import { formatLedgerCurrency } from "./ledger.types";
 import { ReceiptPaper } from "./ReceiptPaper";
 
@@ -10,10 +15,12 @@ const useIsomorphicLayoutEffect =
 export type SummaryBucket = "all" | "credit" | "borrow";
 
 export interface LedgerSummaryCardProps {
-	/** Total amount friends owe you */
-	totalCredits: number;
-	/** Total amount you owe friends */
-	totalBorrowed: number;
+	/** Optional external controller for scripting & configuring hooks outside JSX */
+	controller?: LedgerSummaryController;
+	/** Total amount friends owe you (falls back to controller state when omitted) */
+	totalCredits?: number;
+	/** Total amount you owe friends (falls back to controller state when omitted) */
+	totalBorrowed?: number;
 	/** ISO 4217 currency code */
 	currency?: string;
 	/** BCP 47 locale for number formatting */
@@ -30,18 +37,41 @@ export interface LedgerSummaryCardProps {
 }
 
 export function LedgerSummaryCard({
-	totalCredits,
-	totalBorrowed,
-	currency = "USD",
-	locale = "en-US",
-	activeBucket,
-	onSelectBucket,
-	onQuickAdd,
-	isLoading = false,
+	controller: propController,
+	totalCredits: propTotalCredits,
+	totalBorrowed: propTotalBorrowed,
+	currency: propCurrency,
+	locale: propLocale,
+	activeBucket: propActiveBucket,
+	onSelectBucket: propOnSelectBucket,
+	onQuickAdd: propOnQuickAdd,
+	isLoading: propIsLoading,
 	className,
 }: LedgerSummaryCardProps) {
+	const deskController = useOptionalLedgerDeskController();
+	const controller = propController ?? deskController?.summary;
+	const controllerState = useOptionalStoreSnapshot(controller?.store);
+	const controllerHooks = controller?.getHooks();
+
+	const totalCredits = propTotalCredits ?? controllerState?.totalCredits ?? 0;
+	const totalBorrowed =
+		propTotalBorrowed ?? controllerState?.totalBorrowed ?? 0;
+	const currency = propCurrency ?? controllerState?.currency ?? "USD";
+	const locale = propLocale ?? controllerState?.locale ?? "en-US";
+	const isLoading = propIsLoading ?? controllerState?.isLoading ?? false;
+	const activeBucket = propActiveBucket ?? controllerState?.activeBucket;
+
 	const [internalBucket, setInternalBucket] = useState<SummaryBucket>("all");
 	const selectedBucket = activeBucket ?? internalBucket;
+
+	const hasQuickAdd = Boolean(propOnQuickAdd ?? controllerHooks?.onQuickAdd);
+	const handleQuickAdd = () => {
+		if (propOnQuickAdd) {
+			propOnQuickAdd();
+		} else {
+			controller?.triggerQuickAdd();
+		}
+	};
 
 	const safeCredits = Math.max(
 		0,
@@ -84,7 +114,10 @@ export function LedgerSummaryCard({
 	const handleToggleBucket = (bucket: "credit" | "borrow") => {
 		const next: SummaryBucket = selectedBucket === bucket ? "all" : bucket;
 		setInternalBucket(next);
-		onSelectBucket?.(next);
+		if (controller) {
+			controller.setBucket(next);
+		}
+		propOnSelectBucket?.(next);
 	};
 
 	const headline =
@@ -157,10 +190,10 @@ export function LedgerSummaryCard({
 					</p>
 				</div>
 
-				{onQuickAdd ? (
+				{hasQuickAdd ? (
 					<button
 						type="button"
-						onClick={onQuickAdd}
+						onClick={handleQuickAdd}
 						className="inline-flex cursor-pointer items-center gap-1 border-b-2 border-[var(--paper-ink)]/65 bg-transparent px-1 py-1 text-xs font-bold tracking-wide text-[var(--paper-ink)] transition-opacity hover:opacity-70"
 					>
 						<Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />

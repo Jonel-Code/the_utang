@@ -20,6 +20,11 @@ import {
 } from "react";
 import { cn } from "#/lib/utils";
 import {
+	type LedgerHistoryController,
+	useOptionalLedgerDeskController,
+	useOptionalStoreSnapshot,
+} from "./controllers";
+import {
 	formatEntryDate,
 	formatLedgerCurrency,
 	getEntryPaymentProgress,
@@ -37,8 +42,10 @@ const useIsomorphicLayoutEffect =
 export type LedgerHistoryFilter = "all" | LedgerEntryType;
 
 export interface LedgerHistoryListProps {
-	/** Activity rows ordered newest-first */
-	entries: LedgerHistoryEntry[];
+	/** Optional external controller for scripting & configuring hooks outside JSX */
+	controller?: LedgerHistoryController;
+	/** Activity rows ordered newest-first (falls back to controller state when omitted) */
+	entries?: LedgerHistoryEntry[];
 	/** ISO 4217 currency code */
 	currency?: string;
 	/** BCP 47 locale for currency and dates */
@@ -226,29 +233,54 @@ function getEntryStorySummary(
 }
 
 export function LedgerHistoryList({
-	entries,
-	currency = "USD",
-	locale = "en-US",
+	controller: propController,
+	entries: propEntries,
+	currency: propCurrency,
+	locale: propLocale,
 	title = "Recent",
 	activeFilter: controlledFilter,
 	defaultFilter = "all",
 	defaultExpandedId = null,
-	newlyAddedEntryId = null,
-	newlyAddedEntryNonce = 0,
-	onFilterChange,
+	newlyAddedEntryId: propNewlyAddedEntryId,
+	newlyAddedEntryNonce: propNewlyAddedEntryNonce,
+	onFilterChange: propOnFilterChange,
 	showFilterTabs = true,
 	pageSize,
 	maxItems,
-	isLoading = false,
+	isLoading: propIsLoading,
 	emptyTitle = "Nothing written down yet — split dinner or coffee to start.",
-	onSelectEntry,
-	onRecordPayment,
-	onSelectPendingRequest,
+	onSelectEntry: propOnSelectEntry,
+	onRecordPayment: propOnRecordPayment,
+	onSelectPendingRequest: propOnSelectPendingRequest,
 	className,
 }: LedgerHistoryListProps) {
+	const deskController = useOptionalLedgerDeskController();
+	const controller = propController ?? deskController?.history;
+	const controllerState = useOptionalStoreSnapshot(controller?.store);
+	const controllerHooks = controller?.getHooks();
+
+	const entries = propEntries ?? controllerState?.entries ?? [];
+	const currency = propCurrency ?? controllerState?.currency ?? "USD";
+	const locale = propLocale ?? controllerState?.locale ?? "en-US";
+	const isLoading = propIsLoading ?? controllerState?.isLoading ?? false;
+	const newlyAddedEntryId =
+		propNewlyAddedEntryId !== undefined
+			? propNewlyAddedEntryId
+			: (controllerState?.highlightedEntry?.id ?? null);
+	const newlyAddedEntryNonce =
+		propNewlyAddedEntryNonce !== undefined
+			? propNewlyAddedEntryNonce
+			: (controllerState?.highlightedEntry?.nonce ?? 0);
+
+	const onSelectEntry = propOnSelectEntry ?? controllerHooks?.onSelectEntry;
+	const onRecordPayment =
+		propOnRecordPayment ?? controllerHooks?.onRecordPayment;
+	const onSelectPendingRequest =
+		propOnSelectPendingRequest ?? controllerHooks?.onSelectPendingRequest;
+
 	const [internalFilter, setInternalFilter] =
 		useState<LedgerHistoryFilter>(defaultFilter);
-	const [expandedId, setExpandedId] = useState<string | null>(
+	const [internalExpandedId, setInternalExpandedId] = useState<string | null>(
 		defaultExpandedId,
 	);
 	const [currentPage, setCurrentPage] = useState(1);
@@ -270,9 +302,25 @@ export function LedgerHistoryList({
 	const flipTimerRef = useRef<number | null>(null);
 	const newEntryTimerRef = useRef<number | null>(null);
 	const lastPlayedHighlightKeyRef = useRef<string | null>(null);
+	const lastPageCommandNonceRef = useRef<number>(
+		controllerState?.pageCommand?.nonce ?? 0,
+	);
+	const pageTurnHandlerRef = useRef<((page: number) => void) | null>(null);
 	const pencilFilterId = `pencil-grain-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
-	const activeFilter = controlledFilter ?? internalFilter;
+	const activeFilter =
+		controlledFilter ?? controllerState?.activeFilter ?? internalFilter;
+	const prevFilterRef = useRef<LedgerHistoryFilter>(activeFilter);
+	const expandedId = controllerState
+		? controllerState.expandedId
+		: internalExpandedId;
+	const setExpandedId = (next: string | null) => {
+		if (controller) {
+			controller.expand(next);
+		} else {
+			setInternalExpandedId(next);
+		}
+	};
 	const resolvedPageSize = Math.max(1, pageSize ?? maxItems ?? 4);
 
 	const filteredEntries = useMemo(() => {
@@ -310,6 +358,17 @@ export function LedgerHistoryList({
 		}
 		setAnimatingHighlight(null);
 	};
+
+	useIsomorphicLayoutEffect(() => {
+		if (prevFilterRef.current === activeFilter) return;
+		prevFilterRef.current = activeFilter;
+		setCurrentPage(1);
+		setFlipState(null);
+		if (flipTimerRef.current !== null) {
+			window.clearTimeout(flipTimerRef.current);
+			flipTimerRef.current = null;
+		}
+	}, [activeFilter]);
 
 	useIsomorphicLayoutEffect(() => {
 		if (!newlyAddedEntryId) {
@@ -375,13 +434,23 @@ export function LedgerHistoryList({
 		};
 	}, []);
 
+	useEffect(() => {
+		const cmd = controllerState?.pageCommand;
+		if (!cmd || cmd.nonce <= lastPageCommandNonceRef.current) return;
+		lastPageCommandNonceRef.current = cmd.nonce;
+		pageTurnHandlerRef.current?.(cmd.page);
+	}, [controllerState?.pageCommand]);
+
 	const handleFilterSelect = (filter: LedgerHistoryFilter) => {
 		setInternalFilter(filter);
 		setCurrentPage(1);
 		setFlipState(null);
 		clearFlipTimer();
 		clearNewEntryAnimation();
-		onFilterChange?.(filter);
+		if (controller) {
+			controller.setFilter(filter);
+		}
+		propOnFilterChange?.(filter);
 	};
 
 	const handlePageTurn = (targetPage: number) => {
@@ -418,6 +487,8 @@ export function LedgerHistoryList({
 		}, 850);
 	};
 
+	pageTurnHandlerRef.current = handlePageTurn;
+
 	const stackLayers = totalPages >= 3 ? 2 : totalPages === 2 ? 1 : 0;
 
 	const basePage =
@@ -443,11 +514,11 @@ export function LedgerHistoryList({
 			{/* Notebook header */}
 			<div className="flex flex-wrap items-baseline justify-between gap-3 pl-12 pr-6 pt-5 pb-3.5">
 				<div className="flex items-baseline gap-2.5">
-					<h2 className="hand-display text-3xl leading-none font-bold tracking-tight text-[var(--paper-ink)]">
+					<h2 className="hand-display text-3xl leading-none font-bold tracking-tight text-[var(--notebook-ink)]">
 						{title}
 					</h2>
 					{totalPages > 1 ? (
-						<span className="hand-note text-sm text-[var(--paper-muted)]">
+						<span className="hand-note text-sm text-[var(--notebook-muted)]">
 							p. {pageNumber}/{totalPages}
 						</span>
 					) : null}
@@ -476,8 +547,8 @@ export function LedgerHistoryList({
 									className={cn(
 										"cursor-pointer border-b-2 pb-0.5 text-xs font-bold transition-colors",
 										isActive
-											? "border-[var(--paper-ink)] text-[var(--paper-ink)]"
-											: "border-transparent text-[var(--paper-muted)] hover:border-[var(--paper-border-strong)] hover:text-[var(--paper-ink)]",
+											? "border-[var(--notebook-ink)] text-[var(--notebook-ink)]"
+											: "border-transparent text-[var(--notebook-muted)] hover:border-[var(--paper-border-strong)] hover:text-[var(--notebook-ink)]",
 									)}
 								>
 									{option.label}
@@ -551,10 +622,10 @@ export function LedgerHistoryList({
 					) : pageEntries.length === 0 ? (
 						<div className="flex flex-1 flex-col items-center justify-center pl-12 pr-6 py-10 text-center">
 							<Sparkles
-								className="h-5 w-5 text-[var(--paper-muted)]"
+								className="h-5 w-5 text-[var(--notebook-muted)]"
 								aria-hidden="true"
 							/>
-							<p className="hand-note mt-2.5 max-w-xs text-base text-[var(--paper-muted)]">
+							<p className="hand-note mt-2.5 max-w-xs text-base text-[var(--notebook-muted)]">
 								{activeFilter === "all" ? emptyTitle : "Nothing on this page."}
 							</p>
 						</div>
@@ -624,14 +695,14 @@ export function LedgerHistoryList({
 													: undefined
 											}
 											className={cn(
-												"block w-full cursor-pointer px-2 py-2.5 text-left transition-colors hover:bg-[var(--paper-alt)]/55 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--paper-ink)]",
+												"block w-full cursor-pointer px-2 py-2.5 text-left transition-colors hover:bg-[var(--notebook-paper-alt)]/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--paper-ink)]",
 												isNewlyWritten && "notebook-ink-write",
 											)}
 										>
 											<div
 												className={cn(
 													"relative flex items-center justify-between gap-3",
-													isCleared && "opacity-70",
+													isCleared && "opacity-80",
 												)}
 											>
 												{/* Hand-drawn uneven graphite pencil cross-out for cleared items */}
@@ -644,7 +715,7 @@ export function LedgerHistoryList({
 																	viewBox="0 0 400 18"
 																	preserveAspectRatio="none"
 																	className={cn(
-																		"pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-5 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--paper-ink)]",
+																		"pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-5 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--notebook-muted)]",
 																		isNewlyWritten && "pencil-cross-draw",
 																	)}
 																>
@@ -653,8 +724,8 @@ export function LedgerHistoryList({
 																			d={strokes.primary}
 																			fill="none"
 																			stroke="currentColor"
-																			strokeOpacity="0.62"
-																			strokeWidth="1.95"
+																			strokeOpacity="0.54"
+																			strokeWidth="1.85"
 																			strokeLinecap="round"
 																			strokeLinejoin="round"
 																		/>
@@ -662,7 +733,7 @@ export function LedgerHistoryList({
 																			d={strokes.secondary}
 																			fill="none"
 																			stroke="currentColor"
-																			strokeOpacity="0.28"
+																			strokeOpacity="0.24"
 																			strokeWidth="1.05"
 																			strokeLinecap="round"
 																			strokeLinejoin="round"
@@ -684,10 +755,10 @@ export function LedgerHistoryList({
 														{getInitials(entry.counterpartyName)}
 													</span>
 													<div className="min-w-0">
-														<p className="truncate text-sm font-bold text-[var(--paper-ink)]">
+														<p className="truncate text-sm font-bold text-[var(--notebook-ink)]">
 															{entry.counterpartyName}
 														</p>
-														<p className="hand-note truncate text-[0.95rem] text-[var(--paper-muted)]">
+														<p className="hand-note truncate text-[0.95rem] text-[var(--notebook-muted)]">
 															{entry.note}
 														</p>
 													</div>
@@ -707,10 +778,10 @@ export function LedgerHistoryList({
 																	className={cn(
 																		"hand-display text-2xl leading-none font-bold tabular-nums",
 																		progress.remainingAmount === 0
-																			? "text-[var(--paper-muted)]"
+																			? "text-[var(--notebook-muted)]"
 																			: signedAmount >= 0
-																				? "text-[var(--stamp-green)]"
-																				: "text-[var(--stamp-warm)]",
+																				? "text-[var(--notebook-credit)]"
+																				: "text-[var(--notebook-borrow)]",
 																	)}
 																>
 																	{progress.remainingAmount === 0
@@ -727,7 +798,7 @@ export function LedgerHistoryList({
 																				{ compactDecimals: true },
 																			)} left`}
 																</p>
-																<p className="mt-0.5 text-xs text-[var(--paper-muted)] tabular-nums">
+																<p className="mt-0.5 text-xs text-[var(--notebook-muted)] tabular-nums">
 																	{progress.remainingAmount === 0
 																		? "All paid"
 																		: progress.hasPendingPayments
@@ -763,10 +834,10 @@ export function LedgerHistoryList({
 																	className={cn(
 																		"hand-display text-2xl leading-none font-bold tabular-nums",
 																		isCleared
-																			? "text-[var(--paper-muted)]"
+																			? "text-[var(--notebook-muted)]"
 																			: signedAmount >= 0
-																				? "text-[var(--stamp-green)]"
-																				: "text-[var(--stamp-warm)]",
+																				? "text-[var(--notebook-credit)]"
+																				: "text-[var(--notebook-borrow)]",
 																	)}
 																>
 																	{formatLedgerCurrency(
@@ -777,7 +848,7 @@ export function LedgerHistoryList({
 																	)}
 																</p>
 																{progress.hasPendingPayments && !isCleared ? (
-																	<p className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--stamp-warm)] tabular-nums">
+																	<p className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--notebook-borrow)] tabular-nums">
 																		<Clock
 																			className="h-3 w-3 shrink-0"
 																			aria-hidden="true"
@@ -804,7 +875,7 @@ export function LedgerHistoryList({
 																		</span>
 																	</p>
 																) : (
-																	<p className="mt-0.5 text-xs text-[var(--paper-muted)]">
+																	<p className="mt-0.5 text-xs text-[var(--notebook-muted)]">
 																		{formatEntryDate(entry.occurredAt, locale)}
 																	</p>
 																)}
@@ -813,7 +884,7 @@ export function LedgerHistoryList({
 													</div>
 													<ChevronDown
 														className={cn(
-															"h-4 w-4 text-[var(--paper-muted)] transition-transform duration-200",
+															"h-4 w-4 text-[var(--notebook-muted)] transition-transform duration-200",
 															isExpanded && "rotate-180",
 														)}
 														aria-hidden="true"
@@ -823,13 +894,12 @@ export function LedgerHistoryList({
 										</button>
 
 										{isExpanded ? (
-											<div className="mx-2 mt-1 mb-2 space-y-2.5 border-l-2 border-dashed border-[var(--paper-border-strong)] bg-[var(--paper-alt)]/50 px-3.5 py-2.5 text-xs text-[var(--paper-muted)] sm:ml-11">
-												<p className="hand-note text-sm font-medium text-[var(--paper-ink)]">
+											<div className="mx-2 mt-1 mb-2 space-y-2.5 border-l-2 border-dashed border-[var(--paper-border-strong)] bg-[var(--notebook-paper-alt)]/75 px-3.5 py-2.5 text-xs text-[var(--notebook-muted)] sm:ml-11">
+												<p className="hand-note text-sm font-medium text-[var(--notebook-ink)]">
 													{getEntryStorySummary(entry, currency, locale)}
 												</p>
 
-												{progress.hasPayments ||
-												progress.hasPendingPayments ? (
+												{progress.hasPayments || progress.hasPendingPayments ? (
 													<>
 														<div
 															role="img"
@@ -838,11 +908,11 @@ export function LedgerHistoryList({
 																	? `${Math.round(progress.progressPercent)}% confirmed, ${Math.round(progress.pendingProgressPercent)}% pending`
 																	: `${Math.round(progress.progressPercent)}% paid back`
 															}
-															className="flex h-2 w-full overflow-hidden border border-[var(--paper-border-strong)] bg-[var(--paper)]"
+															className="flex h-2 w-full overflow-hidden border border-[var(--paper-border-strong)] bg-[var(--notebook-paper)]"
 														>
 															{progress.progressPercent > 0 ? (
 																<div
-																	className="h-full bg-[var(--stamp-green)] transition-[width] duration-300"
+																	className="h-full bg-[var(--notebook-credit)] transition-[width] duration-300"
 																	style={{
 																		width: `${progress.progressPercent}%`,
 																	}}
@@ -854,7 +924,7 @@ export function LedgerHistoryList({
 																	style={{
 																		width: `${progress.pendingProgressPercent}%`,
 																		backgroundImage:
-																			"repeating-linear-gradient(135deg, color-mix(in oklab, var(--stamp-warm) 62%, transparent) 0 4px, color-mix(in oklab, var(--stamp-warm) 22%, transparent) 4px 8px)",
+																			"repeating-linear-gradient(135deg, color-mix(in oklab, var(--notebook-borrow) 68%, transparent) 0 4px, color-mix(in oklab, var(--notebook-borrow) 26%, transparent) 4px 8px)",
 																	}}
 																/>
 															) : null}
@@ -882,10 +952,10 @@ export function LedgerHistoryList({
 																				className={cn(
 																					"flex h-4 w-4 shrink-0 items-center justify-center border",
 																					isPendingPayment
-																						? "border-dashed border-[var(--stamp-warm)]/65 bg-[var(--stamp-warm)]/10 text-[var(--stamp-warm)]"
+																						? "border-dashed border-[var(--notebook-borrow)]/70 bg-[var(--notebook-borrow)]/15 text-[var(--notebook-borrow)]"
 																						: isOffset
-																							? "border-[var(--stamp-warm)]/45 bg-[var(--stamp-warm)]/12 text-[var(--stamp-warm)]"
-																							: "border-[var(--stamp-green)]/40 bg-[var(--stamp-green)]/12 text-[var(--stamp-green)]",
+																							? "border-[var(--notebook-borrow)]/55 bg-[var(--notebook-borrow)]/15 text-[var(--notebook-borrow)]"
+																							: "border-[var(--notebook-credit)]/50 bg-[var(--notebook-credit)]/15 text-[var(--notebook-credit)]",
 																				)}
 																			>
 																				{isPendingPayment ? (
@@ -905,7 +975,7 @@ export function LedgerHistoryList({
 																					/>
 																				)}
 																			</span>
-																			<span className="truncate text-[var(--paper-ink)]">
+																			<span className="truncate text-[var(--notebook-ink)]">
 																				{isPendingPayment
 																					? isOffset
 																						? "Pending offset "
@@ -917,7 +987,7 @@ export function LedgerHistoryList({
 																					className={cn(
 																						"font-extrabold tabular-nums",
 																						canNavigateToRequest &&
-																							"text-[var(--stamp-warm)] underline decoration-dashed underline-offset-2",
+																							"text-[var(--notebook-borrow)] underline decoration-dashed underline-offset-2",
 																					)}
 																				>
 																					{formatLedgerCurrency(
@@ -932,9 +1002,9 @@ export function LedgerHistoryList({
 																					: ""}
 																			</span>
 																		</span>
-																		<span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--paper-muted)]">
+																		<span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--notebook-muted)]">
 																			{isPendingPayment ? (
-																				<span className="inline-flex items-center gap-0.5 border border-dashed border-[var(--stamp-warm)]/60 bg-[var(--stamp-warm)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--stamp-warm)] uppercase transition-colors group-hover/pending:bg-[var(--stamp-warm)]/20">
+																				<span className="inline-flex items-center gap-0.5 border border-dashed border-[var(--notebook-borrow)]/65 bg-[var(--notebook-borrow)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--notebook-borrow)] uppercase transition-colors group-hover/pending:bg-[var(--notebook-borrow)]/25">
 																					{canNavigateToRequest
 																						? "Review"
 																						: "Pending"}
@@ -968,7 +1038,7 @@ export function LedgerHistoryList({
 																					)
 																				}
 																				title="Jump to pending update request"
-																				className="group/pending -mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-[var(--stamp-warm)]/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--stamp-warm)]"
+																				className="group/pending -mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-[var(--notebook-borrow)]/12 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--notebook-borrow)]"
 																			>
 																				{rowInner}
 																			</button>
@@ -987,14 +1057,14 @@ export function LedgerHistoryList({
 															})}
 
 															{progress.remainingAmount > 0 ? (
-																<li className="flex items-center justify-between gap-2 pt-0.5 text-[var(--paper-muted)]">
+																<li className="flex items-center justify-between gap-2 pt-0.5 text-[var(--notebook-muted)]">
 																	<span className="flex flex-wrap items-center gap-2">
 																		<Circle
-																			className="h-3.5 w-3.5 shrink-0 opacity-55"
+																			className="h-3.5 w-3.5 shrink-0 opacity-65"
 																			aria-hidden="true"
 																		/>
 																		<span>
-																			<span className="font-extrabold text-[var(--paper-ink)] tabular-nums">
+																			<span className="font-extrabold text-[var(--notebook-ink)] tabular-nums">
 																				{formatLedgerCurrency(
 																					progress.remainingAmount,
 																					currency,
@@ -1004,7 +1074,7 @@ export function LedgerHistoryList({
 																			</span>{" "}
 																			still left
 																			{progress.hasPendingPayments ? (
-																				<span className="font-semibold text-[var(--stamp-warm)] tabular-nums">
+																				<span className="font-semibold text-[var(--notebook-borrow)] tabular-nums">
 																					{" "}
 																					·{" "}
 																					{progress.projectedRemainingAmount ===
@@ -1035,7 +1105,7 @@ export function LedgerHistoryList({
 												<button
 													type="button"
 													onClick={() => onRecordPayment(entry)}
-													className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--paper-ink)] px-3.5 py-1.5 text-[11px] font-bold text-[var(--paper)] transition hover:opacity-90"
+													className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--notebook-ink)] px-3.5 py-1.5 text-[11px] font-bold text-[var(--notebook-paper)] transition hover:opacity-90"
 												>
 													{entry.type === "credit"
 														? "Record payment received"
@@ -1064,7 +1134,7 @@ export function LedgerHistoryList({
 						onClick={
 							interactive ? () => handlePageTurn(safePage - 1) : undefined
 						}
-						className="receipt-btn inline-flex cursor-pointer items-center gap-1 bg-[var(--paper-alt)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-40"
+						className="receipt-btn inline-flex cursor-pointer items-center gap-1 bg-[var(--notebook-paper-alt)] px-3 py-1.5 text-xs font-bold text-[var(--notebook-ink)] disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
 						Prev page
@@ -1087,8 +1157,8 @@ export function LedgerHistoryList({
 									className={cn(
 										"h-7 min-w-7 cursor-pointer px-1.5 text-xs font-bold transition-colors",
 										isCurrent
-											? "highlighter-mark highlighter-yellow text-[var(--paper-ink)] underline decoration-[var(--paper-ink)] decoration-2 underline-offset-4"
-											: "text-[var(--paper-muted)] hover:text-[var(--paper-ink)]",
+											? "highlighter-mark highlighter-yellow text-[var(--notebook-ink)] underline decoration-[var(--notebook-ink)] decoration-2 underline-offset-4"
+											: "text-[var(--notebook-muted)] hover:text-[var(--notebook-ink)]",
 									)}
 								>
 									{pageNum}
@@ -1104,7 +1174,7 @@ export function LedgerHistoryList({
 						onClick={
 							interactive ? () => handlePageTurn(safePage + 1) : undefined
 						}
-						className="receipt-btn inline-flex cursor-pointer items-center gap-1 bg-[var(--paper-alt)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-40"
+						className="receipt-btn inline-flex cursor-pointer items-center gap-1 bg-[var(--notebook-paper-alt)] px-3 py-1.5 text-xs font-bold text-[var(--notebook-ink)] disabled:cursor-not-allowed disabled:opacity-40"
 					>
 						Next page
 						<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1126,13 +1196,13 @@ export function LedgerHistoryList({
 			{stackLayers >= 2 ? (
 				<div
 					aria-hidden="true"
-					className="pointer-events-none absolute inset-0 translate-x-[8px] translate-y-[9px] rotate-[1.1deg] border border-[var(--paper-border)] bg-[var(--paper-alt)] opacity-85 shadow-sm"
+					className="pointer-events-none absolute inset-0 translate-x-[8px] translate-y-[9px] rotate-[1.1deg] border border-[var(--paper-border)] bg-[var(--notebook-paper-alt)] opacity-85 shadow-sm"
 				/>
 			) : null}
 			{stackLayers >= 1 ? (
 				<div
 					aria-hidden="true"
-					className="pointer-events-none absolute inset-0 translate-x-[4px] translate-y-[5px] rotate-[0.55deg] border border-[var(--paper-border)] bg-[var(--paper)] opacity-95 shadow-sm"
+					className="pointer-events-none absolute inset-0 translate-x-[4px] translate-y-[5px] rotate-[0.55deg] border border-[var(--paper-border)] bg-[var(--notebook-paper)] opacity-95 shadow-sm"
 				/>
 			) : null}
 
