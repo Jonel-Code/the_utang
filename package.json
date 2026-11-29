@@ -17,6 +17,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
+    "db:seed": "node --experimental-transform-types --no-warnings db/seed.ts",
     "db:studio": "drizzle-kit studio",
     "deploy": "npm run build && wrangler deploy",
     "storybook": "storybook dev -p 6006",

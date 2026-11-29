@@ -5,6 +5,14 @@ export {
 	type UpdateContractInput,
 } from "./contract.service.ts";
 export {
+	type CreateLedgerRequestInput,
+	type LedgerOverviewData,
+	type LedgerUserSummary,
+	ledgerService,
+	type OpenLoanItem,
+	type RecordPartialPaymentInput,
+} from "./ledger.service.ts";
+export {
 	type CreateTransactionInput,
 	type ListTransactionsFilter,
 	transactionService,
