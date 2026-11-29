@@ -15,6 +15,12 @@ export interface LedgerPartialPayment {
 	amount: number;
 	paidAt: string;
 	note?: string;
+	/** "payment" for direct repayments, "offset" for cross-transaction consolidation */
+	kind?: "payment" | "offset";
+	/** "confirmed" (default) for accepted payments, "pending" for unverified slips awaiting approval */
+	status?: "confirmed" | "pending";
+	/** Originating pending ledger update request id (when status === "pending") */
+	sourceRequestId?: string;
 }
 
 export interface LedgerUpdateRequest {
@@ -28,6 +34,8 @@ export interface LedgerUpdateRequest {
 	note: string;
 	createdAt: string;
 	status: LedgerRequestStatus;
+	/** Optional linked contract id (e.g. partial repayment toward an open loan) */
+	contractId?: string | null;
 	/** Optional net balance before this request */
 	currentNetBalance?: number;
 }
@@ -50,38 +58,86 @@ export interface LedgerHistoryEntry {
 
 export interface EntryPaymentProgress {
 	totalAmount: number;
+	/** Confirmed/verified payments and offsets only */
 	paidAmount: number;
+	/** Unverified/pending payments and offsets awaiting acceptance */
+	pendingAmount: number;
+	/** Confirmed remaining balance (excludes pending) */
 	remainingAmount: number;
+	/** Projected remaining balance once all pending payments/offsets are accepted */
+	projectedRemainingAmount: number;
+	/** Confirmed progress percentage (0..100) */
 	progressPercent: number;
+	/** Pending progress percentage layered after confirmed (0..100, total capped at 100) */
+	pendingProgressPercent: number;
+	/** True when there is at least one confirmed payment/offset */
 	hasPayments: boolean;
+	/** True when there is at least one pending/unverified payment/offset */
+	hasPendingPayments: boolean;
+	/** True when confirmed payments fully settle the entry */
 	isFullyPaid: boolean;
+}
+
+function roundCents(value: number): number {
+	return Math.round(value * 100) / 100;
 }
 
 export function getEntryPaymentProgress(
 	entry: LedgerHistoryEntry,
 ): EntryPaymentProgress {
-	const totalAmount = Math.max(
-		0,
-		Number.isFinite(entry.amount) ? entry.amount : 0,
+	const totalAmount = roundCents(
+		Math.max(0, Number.isFinite(entry.amount) ? entry.amount : 0),
 	);
 	const payments = entry.payments ?? [];
-	const paidAmount = payments.reduce(
-		(sum, payment) =>
-			sum + Math.max(0, Number.isFinite(payment.amount) ? payment.amount : 0),
-		0,
+	const confirmedPayments = payments.filter((p) => p.status !== "pending");
+	const pendingPayments = payments.filter((p) => p.status === "pending");
+
+	const paidAmount = roundCents(
+		confirmedPayments.reduce(
+			(sum, payment) =>
+				sum + Math.max(0, Number.isFinite(payment.amount) ? payment.amount : 0),
+			0,
+		),
 	);
-	const remainingAmount = Math.max(0, totalAmount - paidAmount);
+	const pendingAmount = roundCents(
+		pendingPayments.reduce(
+			(sum, payment) =>
+				sum + Math.max(0, Number.isFinite(payment.amount) ? payment.amount : 0),
+			0,
+		),
+	);
+
+	const remainingAmount =
+		entry.status === "settled"
+			? 0
+			: roundCents(Math.max(0, totalAmount - paidAmount));
+	const projectedRemainingAmount =
+		entry.status === "settled"
+			? 0
+			: roundCents(Math.max(0, remainingAmount - pendingAmount));
+
 	const progressPercent =
 		totalAmount > 0 ? Math.min(100, (paidAmount / totalAmount) * 100) : 0;
+	const pendingProgressPercent =
+		totalAmount > 0
+			? Math.min(
+					Math.max(0, 100 - progressPercent),
+					(pendingAmount / totalAmount) * 100,
+				)
+			: 0;
 
 	return {
 		totalAmount,
 		paidAmount,
+		pendingAmount,
 		remainingAmount,
+		projectedRemainingAmount,
 		progressPercent,
-		hasPayments: payments.length > 0,
+		pendingProgressPercent,
+		hasPayments: confirmedPayments.length > 0,
+		hasPendingPayments: pendingPayments.length > 0,
 		isFullyPaid:
-			(payments.length > 0 && remainingAmount === 0) ||
+			(confirmedPayments.length > 0 && remainingAmount === 0) ||
 			entry.status === "settled",
 	};
 }

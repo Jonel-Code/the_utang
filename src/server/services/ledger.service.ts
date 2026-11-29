@@ -1,14 +1,17 @@
 import type {
-	LedgerEntryStatus,
 	LedgerEntryType,
 	LedgerHistoryEntry,
-	LedgerPartialPayment,
 	LedgerUpdateRequest,
 } from "#/components/shared/ledger.types.ts";
 import { Contract, Transaction, User } from "#/models/index.ts";
 import type { TransactionRecord, UserRecord } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
 import { ensureSeeded } from "../seed.ts";
+import {
+	consolidatePairTransactions,
+	roundMoney,
+	viewTypeForUser,
+} from "./consolidation.ts";
 
 export interface LedgerUserSummary {
 	id: string;
@@ -28,7 +31,9 @@ export interface OpenLoanItem {
 	type: "credit" | "borrow";
 	amount: number;
 	paidAmount: number;
+	pendingAmount: number;
 	remainingAmount: number;
+	projectedRemainingAmount: number;
 	note: string;
 	occurredAt: string;
 }
@@ -60,10 +65,6 @@ export interface RecordPartialPaymentInput {
 	note?: string;
 }
 
-function roundMoney(value: number): number {
-	return Math.round(value * 100) / 100;
-}
-
 function toIso(date: Date | string): string {
 	return date instanceof Date
 		? date.toISOString()
@@ -78,18 +79,6 @@ function toUserSummary(user: UserRecord): LedgerUserSummary {
 		email: user.email,
 		avatarUrl: user.avatarUrl,
 	};
-}
-
-function viewTypeForUser(
-	tx: Pick<TransactionRecord, "fromUserId" | "toUserId" | "type">,
-	viewerId: string,
-): LedgerEntryType {
-	if (tx.fromUserId === viewerId) {
-		return tx.type;
-	}
-	if (tx.type === "credit") return "borrow";
-	if (tx.type === "borrow") return "credit";
-	return "repayment";
 }
 
 function getLenderAndBorrower(
@@ -156,40 +145,8 @@ export const ledgerService = {
 			.get();
 		const txns = txModels.map((tx) => tx.toJSON());
 
-		// Group confirmed/settled repayments by contractId so loans display payment progress
-		const repaymentsByContract = new Map<string, TransactionRecord[]>();
-		for (const tx of txns) {
-			if (
-				tx.type === "repayment" &&
-				tx.contractId &&
-				(tx.status === "settled" || tx.status === "confirmed")
-			) {
-				const list = repaymentsByContract.get(tx.contractId) ?? [];
-				list.push(tx);
-				repaymentsByContract.set(tx.contractId, list);
-			}
-		}
-
-		// Track which contracts have a visible parent loan entry
-		const contractHasLoanEntry = new Set<string>();
-		for (const tx of txns) {
-			if (
-				tx.contractId &&
-				(tx.type === "credit" || tx.type === "borrow") &&
-				(tx.status === "confirmed" ||
-					tx.status === "settled" ||
-					tx.status === "disputed")
-			) {
-				contractHasLoanEntry.add(tx.contractId);
-			}
-		}
-
 		const pendingRequests: LedgerUpdateRequest[] = [];
-		const history: LedgerHistoryEntry[] = [];
-		const openLoans: OpenLoanItem[] = [];
-
-		let totalCredits = 0;
-		let totalBorrowed = 0;
+		const pairTxnsByCounterparty = new Map<string, TransactionRecord[]>();
 
 		for (const tx of txns) {
 			const isOutgoing = tx.fromUserId === activeUserRecord.id;
@@ -211,7 +168,13 @@ export const ledgerService = {
 					note: tx.note,
 					createdAt: toIso(tx.occurredAt),
 					status: "pending",
+					contractId: tx.contractId,
 				});
+				// Also feed pending transactions into pair consolidation so open loans
+				// show pending/unverified payments and projected remaining balances
+				const pendingList = pairTxnsByCounterparty.get(counterpartyId) ?? [];
+				pendingList.push(tx);
+				pairTxnsByCounterparty.set(counterpartyId, pendingList);
 				continue;
 			}
 
@@ -224,102 +187,38 @@ export const ledgerService = {
 				continue;
 			}
 
-			// Repayments linked to a visible parent loan live inside that loan's `payments[]`
-			if (
-				tx.type === "repayment" &&
-				tx.contractId &&
-				contractHasLoanEntry.has(tx.contractId)
-			) {
-				continue;
-			}
-
-			if (viewType === "credit" || viewType === "borrow") {
-				const linkedRepayments = tx.contractId
-					? (repaymentsByContract.get(tx.contractId) ?? [])
-					: [];
-
-				const payments: LedgerPartialPayment[] = [...linkedRepayments]
-					.sort(
-						(a, b) =>
-							new Date(a.occurredAt).getTime() -
-							new Date(b.occurredAt).getTime(),
-					)
-					.map((rep) => ({
-						id: rep.id,
-						amount: roundMoney(Number(rep.amount)),
-						paidAt: toIso(rep.occurredAt),
-						note: rep.note || undefined,
-					}));
-
-				const paidAmount = roundMoney(
-					payments.reduce((sum, p) => sum + p.amount, 0),
-				);
-				const remainingAmount =
-					tx.status === "settled"
-						? 0
-						: roundMoney(Math.max(0, amount - paidAmount));
-
-				const effectiveStatus: LedgerEntryStatus =
-					tx.status === "disputed"
-						? "disputed"
-						: remainingAmount === 0
-							? "settled"
-							: "confirmed";
-
-				if (effectiveStatus !== "settled") {
-					if (viewType === "credit") {
-						totalCredits = roundMoney(totalCredits + remainingAmount);
-					} else {
-						totalBorrowed = roundMoney(totalBorrowed + remainingAmount);
-					}
-
-					openLoans.push({
-						transactionId: tx.id,
-						contractId: tx.contractId,
-						counterpartyId,
-						counterpartyName,
-						counterpartyHandle: counterpartyHandle ?? "",
-						type: viewType,
-						amount,
-						paidAmount,
-						remainingAmount,
-						note: tx.note,
-						occurredAt: toIso(tx.occurredAt),
-					});
-				}
-
-				history.push({
-					id: tx.id,
-					counterpartyName,
-					counterpartyHandle,
-					type: viewType,
-					amount,
-					note: tx.note,
-					occurredAt: toIso(tx.occurredAt),
-					status: effectiveStatus,
-					...(payments.length > 0 ? { payments } : {}),
-				});
-				continue;
-			}
-
-			// Standalone repayment (not linked to a contract)
-			if (isOutgoing) {
-				totalBorrowed = roundMoney(Math.max(0, totalBorrowed - amount));
-			} else {
-				totalCredits = roundMoney(Math.max(0, totalCredits - amount));
-			}
-
-			history.push({
-				id: tx.id,
-				counterpartyName,
-				counterpartyHandle,
-				type: "repayment",
-				amount,
-				note: tx.note,
-				occurredAt: toIso(tx.occurredAt),
-				status: tx.status === "disputed" ? "disputed" : "settled",
-			});
+			const list = pairTxnsByCounterparty.get(counterpartyId) ?? [];
+			list.push(tx);
+			pairTxnsByCounterparty.set(counterpartyId, list);
 		}
+
+		const history: LedgerHistoryEntry[] = [];
+		const openLoans: OpenLoanItem[] = [];
+		let totalCredits = 0;
+		let totalBorrowed = 0;
+
+		for (const [counterpartyId, pairTxns] of pairTxnsByCounterparty) {
+			const counterparty = usersById.get(counterpartyId);
+			const consolidated = consolidatePairTransactions(
+				activeUserRecord.id,
+				{
+					id: counterpartyId,
+					name: counterparty?.name ?? "Unknown friend",
+					handle: counterparty?.handle,
+				},
+				pairTxns,
+			);
+
+			totalCredits = roundMoney(totalCredits + consolidated.totalCredits);
+			totalBorrowed = roundMoney(totalBorrowed + consolidated.totalBorrowed);
+			history.push(...consolidated.history);
+			openLoans.push(...consolidated.openLoans);
+		}
+
+		history.sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt));
+		openLoans.sort(
+			(a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt),
+		);
 
 		return {
 			activeUser: toUserSummary(activeUserRecord),
@@ -335,7 +234,7 @@ export const ledgerService = {
 
 	async createRequest(
 		input: CreateLedgerRequestInput,
-	): Promise<{ transaction: TransactionRecord }> {
+	): Promise<{ transaction: TransactionRecord; overview: LedgerOverviewData }> {
 		const amount = roundMoney(Number(input.amount));
 		const note = input.note.trim();
 
@@ -397,13 +296,19 @@ export const ledgerService = {
 			occurredAt: new Date(),
 		});
 
-		return { transaction: created.toJSON() };
+		const overview = await this.getOverview(input.fromUserId);
+		return { transaction: created.toJSON(), overview };
 	},
 
 	async approveRequest(
 		transactionId: string,
 		actorUserId: string,
-	): Promise<{ transaction: TransactionRecord; highlightEntryId: string }> {
+	): Promise<{
+		transaction: TransactionRecord;
+		highlightEntryId: string;
+		consolidatedAmount: number;
+		overview: LedgerOverviewData;
+	}> {
 		const tx = await Transaction.find(transactionId);
 		if (!tx) {
 			throw new ServiceError("NOT_FOUND", "Ledger request not found.");
@@ -443,16 +348,45 @@ export const ledgerService = {
 			}
 		}
 
+		const overview = await this.getOverview(actorUserId);
+
+		// If a standalone repayment was consolidated FIFO into an existing open loan,
+		// highlight that loan so the user sees the updated row animate in the notebook.
+		if (
+			tx.type === "repayment" &&
+			!overview.history.some((entry) => entry.id === highlightEntryId)
+		) {
+			const absorbedInto = overview.history.find((entry) =>
+				entry.payments?.some(
+					(p) => p.id === updated.id || p.id.startsWith(`${updated.id}-fifo-`),
+				),
+			);
+			if (absorbedInto) {
+				highlightEntryId = absorbedInto.id;
+			}
+		}
+
+		const approvedHistoryEntry = overview.history.find(
+			(entry) => entry.id === updated.id,
+		);
+		const consolidatedAmount = roundMoney(
+			(approvedHistoryEntry?.payments ?? [])
+				.filter((p) => p.kind === "offset" && p.status !== "pending")
+				.reduce((sum, p) => sum + p.amount, 0),
+		);
+
 		return {
 			transaction: updated.toJSON(),
 			highlightEntryId,
+			consolidatedAmount,
+			overview,
 		};
 	},
 
 	async declineRequest(
 		transactionId: string,
 		actorUserId: string,
-	): Promise<{ transaction: TransactionRecord }> {
+	): Promise<{ transaction: TransactionRecord; overview: LedgerOverviewData }> {
 		const tx = await Transaction.find(transactionId);
 		if (!tx) {
 			throw new ServiceError("NOT_FOUND", "Ledger request not found.");
@@ -478,13 +412,14 @@ export const ledgerService = {
 			}
 		}
 
-		return { transaction: updated.toJSON() };
+		const overview = await this.getOverview(actorUserId);
+		return { transaction: updated.toJSON(), overview };
 	},
 
 	async cancelRequest(
 		transactionId: string,
 		actorUserId: string,
-	): Promise<{ transaction: TransactionRecord }> {
+	): Promise<{ transaction: TransactionRecord; overview: LedgerOverviewData }> {
 		const tx = await Transaction.find(transactionId);
 		if (!tx) {
 			throw new ServiceError("NOT_FOUND", "Ledger request not found.");
@@ -510,13 +445,15 @@ export const ledgerService = {
 			}
 		}
 
-		return { transaction: updated.toJSON() };
+		const overview = await this.getOverview(actorUserId);
+		return { transaction: updated.toJSON(), overview };
 	},
 
 	async recordPartialPayment(input: RecordPartialPaymentInput): Promise<{
 		transaction: TransactionRecord;
 		mode: "settled" | "pending_confirmation";
 		highlightEntryId: string;
+		overview: LedgerOverviewData;
 	}> {
 		const amount = roundMoney(Number(input.amount));
 		if (!Number.isFinite(amount) || amount <= 0) {
@@ -586,10 +523,12 @@ export const ledgerService = {
 			await syncContractSettlement(contractId);
 		}
 
+		const overview = await this.getOverview(input.actorUserId);
 		return {
 			transaction: created.toJSON(),
 			mode: actorIsLender ? "settled" : "pending_confirmation",
 			highlightEntryId: parentTx.id,
+			overview,
 		};
 	},
 };
