@@ -54,6 +54,8 @@ export interface LedgerHistoryListProps {
 	emptyTitle?: string;
 	/** Triggered when a user taps a row */
 	onSelectEntry?: (entry: LedgerHistoryEntry) => void;
+	/** Optional callback to log a partial or full payment on an open entry */
+	onRecordPayment?: (entry: LedgerHistoryEntry) => void;
 	/** Triggered when a user clicks "Show all" (only if pagination is disabled) */
 	onViewAll?: () => void;
 	className?: string;
@@ -177,6 +179,7 @@ export function LedgerHistoryList({
 	isLoading = false,
 	emptyTitle = "Nothing written down yet — split dinner or coffee to start.",
 	onSelectEntry,
+	onRecordPayment,
 	className,
 }: LedgerHistoryListProps) {
 	const [internalFilter, setInternalFilter] =
@@ -745,6 +748,22 @@ export function LedgerHistoryList({
 												</div>
 											) : null}
 										</button>
+										{isExpanded &&
+										onRecordPayment &&
+										!isCleared &&
+										(entry.type === "credit" || entry.type === "borrow") ? (
+											<div className="mt-1.5 mb-2 ml-2 flex justify-end px-2 sm:ml-11">
+												<button
+													type="button"
+													onClick={() => onRecordPayment(entry)}
+													className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--paper-ink)] px-3.5 py-1.5 text-[11px] font-bold text-[var(--paper)] transition hover:opacity-90"
+												>
+													{entry.type === "credit"
+														? "Record payment received"
+														: "Log repayment"}
+												</button>
+											</div>
+										) : null}
 									</li>
 								);
 							})}
