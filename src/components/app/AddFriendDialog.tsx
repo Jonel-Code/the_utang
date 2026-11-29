@@ -1,4 +1,4 @@
-import { UserPlus, X } from "lucide-react";
+import { Loader2, UserPlus, X } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ReceiptPaper } from "#/components/shared";
 
@@ -87,8 +87,15 @@ export function AddFriendDialog({
 				<ReceiptPaper
 					paperStyle="sticky"
 					ariaLabel="Add a friend"
-					bodyClassName="px-6 py-6"
+					ariaBusy={isSubmitting}
+					bodyClassName="relative overflow-hidden px-6 py-6"
 				>
+					{isSubmitting ? (
+						<div
+							aria-hidden="true"
+							className="ink-loader-bar absolute inset-x-0 top-0 h-1"
+						/>
+					) : null}
 					<div className="flex items-start justify-between gap-3">
 						<div>
 							<p className="text-[11px] font-semibold tracking-widest text-[var(--paper-muted)] uppercase">
@@ -192,10 +199,14 @@ export function AddFriendDialog({
 							<button
 								type="submit"
 								disabled={isSubmitting}
-								className="inline-flex items-center gap-1.5 rounded-full bg-[var(--paper-ink)] px-5 py-2 text-xs font-semibold text-[var(--paper)] shadow-xs transition hover:opacity-90 disabled:opacity-50"
+								className="inline-flex items-center gap-1.5 rounded-full bg-[var(--paper-ink)] px-5 py-2 text-xs font-semibold text-[var(--paper)] shadow-xs transition hover:opacity-90 disabled:opacity-60"
 							>
-								<UserPlus className="h-3.5 w-3.5" />
-								{isSubmitting ? "Saving…" : "Add friend"}
+								{isSubmitting ? (
+									<Loader2 className="h-3.5 w-3.5 animate-spin" />
+								) : (
+									<UserPlus className="h-3.5 w-3.5" />
+								)}
+								{isSubmitting ? "Adding friend…" : "Add friend"}
 							</button>
 						</div>
 					</form>

@@ -1,4 +1,12 @@
-import { CheckCircle2, Coins, X } from "lucide-react";
+import {
+	ArrowLeftRight,
+	ArrowUpRight,
+	CheckCircle2,
+	Clock,
+	Coins,
+	Loader2,
+	X,
+} from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import {
 	formatEntryDate,
@@ -12,6 +20,7 @@ export interface EntryDetailDialogProps {
 	entry: LedgerHistoryEntry | null;
 	isSubmitting?: boolean;
 	onClose: () => void;
+	onSelectPendingRequest?: (requestId: string) => void;
 	onRecordPayment: (payload: {
 		transactionId: string;
 		amount: number;
@@ -23,6 +32,7 @@ export function EntryDetailDialog({
 	entry,
 	isSubmitting = false,
 	onClose,
+	onSelectPendingRequest,
 	onRecordPayment,
 }: EntryDetailDialogProps) {
 	const [amountText, setAmountText] = useState("");
@@ -32,9 +42,11 @@ export function EntryDetailDialog({
 	useEffect(() => {
 		if (!entry) return;
 		const progress = getEntryPaymentProgress(entry);
-		setAmountText(
-			progress.remainingAmount > 0 ? String(progress.remainingAmount) : "",
-		);
+		const suggestedAmount =
+			progress.projectedRemainingAmount > 0
+				? progress.projectedRemainingAmount
+				: progress.remainingAmount;
+		setAmountText(suggestedAmount > 0 ? String(suggestedAmount) : "");
 		setNote("");
 		setError(null);
 	}, [entry]);
@@ -92,8 +104,15 @@ export function EntryDetailDialog({
 					paperStyle="receipt"
 					tornBottom
 					ariaLabel="Ledger entry details"
-					bodyClassName="px-6 py-6"
+					ariaBusy={isSubmitting}
+					bodyClassName="relative overflow-hidden px-6 py-6"
 				>
+					{isSubmitting ? (
+						<div
+							aria-hidden="true"
+							className="ink-loader-bar absolute inset-x-0 top-0 h-1"
+						/>
+					) : null}
 					<div className="flex items-start justify-between gap-3">
 						<div>
 							<p className="text-[11px] font-semibold tracking-widest text-[var(--paper-muted)] uppercase">
@@ -138,15 +157,26 @@ export function EntryDetailDialog({
 
 						{(entry.type === "credit" || entry.type === "borrow") && (
 							<>
-								<div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
+								<div className="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-black/8 dark:bg-white/10">
 									<div
-										className="h-full rounded-full bg-[var(--stamp-green)] transition-all"
+										className="h-full bg-[var(--stamp-green)] transition-all"
 										style={{
 											width: `${progress.isFullyPaid ? 100 : progress.progressPercent}%`,
 										}}
 									/>
+									{!progress.isFullyPaid &&
+									progress.pendingProgressPercent > 0 ? (
+										<div
+											className="h-full transition-all"
+											style={{
+												width: `${progress.pendingProgressPercent}%`,
+												backgroundImage:
+													"repeating-linear-gradient(135deg, color-mix(in oklab, var(--stamp-warm) 65%, transparent) 0 4px, color-mix(in oklab, var(--stamp-warm) 25%, transparent) 4px 8px)",
+											}}
+										/>
+									) : null}
 								</div>
-								<div className="mt-1.5 flex items-center justify-between text-xs text-[var(--paper-muted)]">
+								<div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-xs text-[var(--paper-muted)]">
 									<span>
 										Paid:{" "}
 										<strong className="text-[var(--paper-ink)]">
@@ -159,6 +189,17 @@ export function EntryDetailDialog({
 												{ compactDecimals: true },
 											)}
 										</strong>
+										{progress.hasPendingPayments ? (
+											<span className="ml-2 font-semibold text-[var(--stamp-warm)]">
+												· Pending:{" "}
+												{formatLedgerCurrency(
+													progress.pendingAmount,
+													"USD",
+													"en-US",
+													{ compactDecimals: true },
+												)}
+											</span>
+										) : null}
 									</span>
 									<span>
 										{progress.isFullyPaid ? (
@@ -177,6 +218,20 @@ export function EntryDetailDialog({
 														{ compactDecimals: true },
 													)}
 												</strong>
+												{progress.hasPendingPayments ? (
+													<span className="ml-1 font-semibold text-[var(--stamp-warm)]">
+														(
+														{progress.projectedRemainingAmount === 0
+															? "all even once accepted"
+															: `${formatLedgerCurrency(
+																	progress.projectedRemainingAmount,
+																	"USD",
+																	"en-US",
+																	{ compactDecimals: true },
+																)} once accepted`}
+														)
+													</span>
+												) : null}
 											</>
 										)}
 									</span>
@@ -185,34 +240,90 @@ export function EntryDetailDialog({
 						)}
 					</div>
 
-					{/* Recorded payments list */}
+					{/* Recorded payments & cross-transaction offsets list */}
 					{entry.payments && entry.payments.length > 0 && (
 						<div className="mt-4">
 							<h3 className="text-[11px] font-semibold tracking-wider text-[var(--paper-muted)] uppercase">
-								Payments logged
+								Payments & offsets
 							</h3>
 							<ul className="mt-1.5 space-y-1.5">
-								{entry.payments.map((payment) => (
-									<li
-										key={payment.id}
-										className="flex items-center justify-between border-b border-dotted border-[var(--paper-border)] pb-1.5 text-xs"
-									>
-										<div>
-											<span className="font-medium text-[var(--paper-ink)]">
-												{payment.note || "Payment"}
+								{entry.payments.map((payment) => {
+									const isOffset = payment.kind === "offset";
+									const isPendingPayment = payment.status === "pending";
+									const pendingRequestId =
+										isPendingPayment && payment.sourceRequestId
+											? payment.sourceRequestId
+											: null;
+									const canJump = Boolean(
+										pendingRequestId && onSelectPendingRequest,
+									);
+
+									const content = (
+										<>
+											<div className="flex min-w-0 items-center gap-1.5">
+												{isPendingPayment ? (
+													<Clock className="h-3 w-3 shrink-0 text-[var(--stamp-warm)]" />
+												) : isOffset ? (
+													<ArrowLeftRight className="h-3 w-3 shrink-0 text-[var(--stamp-warm)]" />
+												) : null}
+												<span className="truncate font-medium text-[var(--paper-ink)]">
+													{payment.note ||
+														(isOffset
+															? "Consolidated offset"
+															: isPendingPayment
+																? "Pending payment"
+																: "Payment")}
+												</span>
+												{isPendingPayment ? (
+													<span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-dashed border-[var(--stamp-warm)]/60 bg-[var(--stamp-warm)]/10 px-1 py-0.5 text-[9px] font-bold text-[var(--stamp-warm)] uppercase">
+														{canJump ? "Review" : "Pending"}
+														{canJump ? (
+															<ArrowUpRight className="h-2.5 w-2.5 stroke-[2.5]" />
+														) : null}
+													</span>
+												) : null}
+												<span className="shrink-0 text-[var(--paper-muted)]">
+													{formatEntryDate(payment.paidAt)}
+												</span>
+											</div>
+											<span
+												className={`shrink-0 font-bold ${
+													isPendingPayment || isOffset
+														? "text-[var(--stamp-warm)]"
+														: "text-[var(--stamp-green)]"
+												} ${canJump ? "underline decoration-dashed underline-offset-2" : ""}`}
+											>
+												{isPendingPayment ? "⏳ " : isOffset ? "⇄ " : "+"}
+												{formatLedgerCurrency(payment.amount, "USD", "en-US", {
+													compactDecimals: true,
+												})}
 											</span>
-											<span className="ml-2 text-[var(--paper-muted)]">
-												{formatEntryDate(payment.paidAt)}
-											</span>
-										</div>
-										<span className="font-bold text-[var(--stamp-green)]">
-											+
-											{formatLedgerCurrency(payment.amount, "USD", "en-US", {
-												compactDecimals: true,
-											})}
-										</span>
-									</li>
-								))}
+										</>
+									);
+
+									return (
+										<li
+											key={payment.id}
+											className="border-b border-dotted border-[var(--paper-border)] pb-1.5 text-xs"
+										>
+											{canJump && pendingRequestId ? (
+												<button
+													type="button"
+													onClick={() =>
+														onSelectPendingRequest?.(pendingRequestId)
+													}
+													className="-mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-[var(--stamp-warm)]/10"
+												>
+													{content}
+												</button>
+											) : (
+												<div className="flex items-center justify-between gap-2">
+													{content}
+												</div>
+											)}
+										</li>
+									);
+								})}
 							</ul>
 						</div>
 					)}
@@ -311,11 +422,17 @@ export function EntryDetailDialog({
 								<button
 									type="submit"
 									disabled={isSubmitting}
-									className="inline-flex items-center gap-1.5 rounded-full bg-[var(--stamp-green)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-50"
+									className="inline-flex items-center gap-1.5 rounded-full bg-[var(--stamp-green)] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:opacity-90 disabled:opacity-60"
 								>
-									<Coins className="h-3.5 w-3.5" />
+									{isSubmitting ? (
+										<Loader2 className="h-3.5 w-3.5 animate-spin" />
+									) : (
+										<Coins className="h-3.5 w-3.5" />
+									)}
 									{isSubmitting
-										? "Saving…"
+										? entry.type === "credit"
+											? "Recording…"
+											: "Sending…"
 										: entry.type === "credit"
 											? "Mark received"
 											: "Send repayment"}
