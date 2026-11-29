@@ -1,26 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
-import {
-	type CreateUserInput,
-	type UpdateUserInput,
-	userService,
-} from "../services/user.service.ts";
+import { requireAuthMiddleware } from "../middleware/auth.ts";
+import type { AuthUser } from "../services/auth.service.ts";
 
-export const listUsersFn = createServerFn({ method: "GET" }).handler(() =>
-	userService.list(),
-);
-
-export const getUserFn = createServerFn({ method: "GET" })
-	.validator((data: { id: string }) => data)
-	.handler(({ data }) => userService.getById(data.id));
-
-export const createUserFn = createServerFn({ method: "POST" })
-	.validator((data: CreateUserInput) => data)
-	.handler(({ data }) => userService.create(data));
-
-export const updateUserFn = createServerFn({ method: "POST" })
-	.validator((data: { id: string; patch: UpdateUserInput }) => data)
-	.handler(({ data }) => userService.update(data.id, data.patch));
-
-export const deleteUserFn = createServerFn({ method: "POST" })
-	.validator((data: { id: string }) => data)
-	.handler(({ data }) => userService.remove(data.id));
+/**
+ * Returns the authenticated caller's own profile.
+ * Public user enumeration and unauthenticated CRUD have been removed.
+ */
+export const getMeFn = createServerFn({ method: "GET" })
+	.middleware([requireAuthMiddleware])
+	.handler(({ context }): AuthUser => context.user);

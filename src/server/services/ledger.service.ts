@@ -6,7 +6,6 @@ import type {
 import { Contract, Transaction, User } from "#/models/index.ts";
 import type { TransactionRecord, UserRecord } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
-import { ensureSeeded } from "../seed.ts";
 import {
 	consolidatePairTransactions,
 	roundMoney,
@@ -17,7 +16,6 @@ export interface LedgerUserSummary {
 	id: string;
 	name: string;
 	handle: string;
-	email: string;
 	avatarUrl: string | null;
 }
 
@@ -76,7 +74,6 @@ function toUserSummary(user: UserRecord): LedgerUserSummary {
 		id: user.id,
 		name: user.name,
 		handle: user.handle,
-		email: user.email,
 		avatarUrl: user.avatarUrl,
 	};
 }
@@ -122,23 +119,16 @@ async function syncContractSettlement(contractId: string): Promise<void> {
 }
 
 export const ledgerService = {
-	async getOverview(requestedUserId?: string): Promise<LedgerOverviewData> {
-		await ensureSeeded();
+	async getOverview(activeUserId: string): Promise<LedgerOverviewData> {
+		const activeUserModel = await User.find(activeUserId);
+		if (!activeUserModel) {
+			throw new ServiceError("NOT_FOUND", "Account not found.");
+		}
+		const activeUserRecord = activeUserModel.toJSON();
 
 		const allUsers = (await User.query().orderBy("createdAt", "asc").get()).map(
 			(u) => u.toJSON(),
 		);
-		if (allUsers.length === 0) {
-			throw new ServiceError("NOT_FOUND", "No users exist in the database.");
-		}
-
-		const activeUserRecord =
-			(requestedUserId
-				? allUsers.find((u) => u.id === requestedUserId)
-				: undefined) ??
-			allUsers.find((u) => u.handle === "alex") ??
-			allUsers[0];
-
 		const usersById = new Map(allUsers.map((u) => [u.id, u]));
 		const txModels = await Transaction.forUser(activeUserRecord.id)
 			.latest("occurredAt")

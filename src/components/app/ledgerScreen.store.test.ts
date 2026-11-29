@@ -9,7 +9,6 @@ const USER_ALEX = {
 	id: "u-alex",
 	name: "Alex",
 	handle: "alex",
-	email: "alex@peerborrow.local",
 	avatarUrl: null,
 };
 
@@ -17,7 +16,6 @@ const USER_MAYA = {
 	id: "u-maya",
 	name: "Maya",
 	handle: "maya",
-	email: "maya@peerborrow.local",
 	avatarUrl: null,
 };
 
@@ -71,12 +69,12 @@ function createFakeGateway(
 			overview: base,
 			transaction: { id: "req-new" },
 		}),
-		createUser: async (input) => ({ name: input.name, handle: input.handle }),
 		recordPartialPayment: async () => ({
 			overview: base,
 			mode: "settled",
 			highlightEntryId: "tx-1",
 		}),
+		logout: async () => ({ ok: true }),
 		...overrides,
 	};
 }
@@ -95,20 +93,25 @@ test("LedgerScreenStore coordinates two-phase approve, consolidation toast, and 
 		pendingRequests: [],
 	});
 
+	let approveInput: unknown;
 	const screen = createLedgerScreenStore({
 		initialOverview: initial,
 		gateway: createFakeGateway({
-			approveRequest: async () => ({
-				overview: consolidated,
-				highlightEntryId: "tx-1",
-				consolidatedAmount: 100,
-			}),
+			approveRequest: async (input) => {
+				approveInput = input;
+				return {
+					overview: consolidated,
+					highlightEntryId: "tx-1",
+					consolidatedAmount: 100,
+				};
+			},
 		}),
 	});
 
 	const hooks = screen.desk.requests.getHooks();
 	const ok = await hooks.onActionSubmit?.("approve", "req-1");
 	assert.equal(ok, true);
+	assert.deepEqual(approveInput, { transactionId: "req-1" });
 	// Overview stays buffered until animation completes (phase 3)
 	assert.equal(screen.state.overview.totalCredits, 200);
 	assert.equal(screen.state.activeNetworkLabel, null);
@@ -158,8 +161,8 @@ test("LedgerScreenStore enforces mutually exclusive dialogs and closes modal on 
 	screen.desk.summary.triggerQuickAdd();
 	assert.equal(getDialogKind(), "new-entry");
 
-	screen.openAddFriend();
-	assert.equal(getDialogKind(), "add-friend");
+	screen.openConnectPeer();
+	assert.equal(getDialogKind(), "connect-peer");
 
 	screen.desk.history.getHooks().onRecordPayment?.(initial.history[0]);
 	assert.equal(getDialogKind(), "entry-detail");
@@ -172,9 +175,42 @@ test("LedgerScreenStore enforces mutually exclusive dialogs and closes modal on 
 	screen.dispose();
 });
 
-test("LedgerScreenStore switches users and syncs fresh loader payloads cleanly", () => {
-	const navigated: string[] = [];
+test("LedgerScreenStore signs out cleanly, clears desk state, and invokes onSignedOut", async () => {
+	let logoutCalls = 0;
+	let signedOutCalls = 0;
+	const screen = createLedgerScreenStore({
+		initialOverview: makeOverview(),
+		gateway: createFakeGateway({
+			logout: async () => {
+				logoutCalls += 1;
+				return { ok: true };
+			},
+		}),
+		onSignedOut: () => {
+			signedOutCalls += 1;
+		},
+	});
+
+	screen.openNewEntry();
+	screen.desk.setFilter("credit");
+	await screen.signOut();
+
+	assert.equal(logoutCalls, 1);
+	assert.equal(signedOutCalls, 1);
+	assert.equal(screen.state.activeDialog.kind, "none");
+	assert.equal(screen.desk.history.state.activeFilter, "all");
+	assert.equal(screen.state.activeNetworkLabel, null);
+
+	screen.dispose();
+});
+
+test("LedgerScreenStore refreshes overview and syncs fresh loader payloads cleanly", async () => {
 	const initial = makeOverview();
+	const refreshed = makeOverview({
+		totalCredits: 350,
+		totalBorrowed: 50,
+		netBalance: 300,
+	});
 	const mayaOverview = makeOverview({
 		activeUser: USER_MAYA,
 		totalCredits: 0,
@@ -183,16 +219,15 @@ test("LedgerScreenStore switches users and syncs fresh loader payloads cleanly",
 
 	const screen = createLedgerScreenStore({
 		initialOverview: initial,
-		gateway: createFakeGateway(),
-		onNavigateUser: (id) => navigated.push(id),
+		gateway: createFakeGateway({
+			getOverview: async () => refreshed,
+		}),
 	});
 
-	screen.openNewEntry();
-	screen.desk.setFilter("credit");
-	screen.switchUser("u-maya");
-	assert.deepEqual(navigated, ["u-maya"]);
-	assert.equal(screen.state.activeDialog.kind, "none");
-	assert.equal(screen.desk.history.state.activeFilter, "all");
+	await screen.refreshOverview();
+	assert.equal(screen.state.overview.totalCredits, 350);
+	assert.equal(screen.desk.summary.state.totalCredits, 350);
+	assert.equal(screen.desk.summary.state.totalBorrowed, 50);
 
 	screen.syncFromLoader(mayaOverview);
 	assert.equal(screen.state.overview.activeUser.id, "u-maya");

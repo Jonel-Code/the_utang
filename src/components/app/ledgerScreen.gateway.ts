@@ -3,15 +3,14 @@ import {
 	approveLedgerRequestFn,
 	cancelLedgerRequestFn,
 	createLedgerRequestFn,
-	createUserFn,
 	declineLedgerRequestFn,
 	getLedgerOverviewFn,
+	logoutFn,
 	recordPartialPaymentFn,
 } from "#/server/index.ts";
 import type { LedgerOverviewData } from "#/server/services/ledger.service";
 
 export interface CreateEntryInput {
-	fromUserId: string;
 	toUserId: string;
 	type: LedgerEntryType;
 	amount: number;
@@ -19,22 +18,14 @@ export interface CreateEntryInput {
 	contractId?: string | null;
 }
 
-export interface AddFriendInput {
-	name: string;
-	handle: string;
-	email: string;
-}
-
 export interface RecordPaymentInput {
 	transactionId: string;
-	actorUserId: string;
 	amount: number;
 	note: string;
 }
 
 export interface RequestActionInput {
 	transactionId: string;
-	actorUserId: string;
 }
 
 export interface ApproveRequestResult {
@@ -64,28 +55,25 @@ export interface RecordPaymentResult {
  * Keeps the screen store pure and testable without coupling it to server-fn transport.
  */
 export interface LedgerScreenGateway {
-	getOverview: (userId: string) => Promise<LedgerOverviewData>;
+	getOverview: () => Promise<LedgerOverviewData>;
 	approveRequest: (input: RequestActionInput) => Promise<ApproveRequestResult>;
 	declineRequest: (
 		input: RequestActionInput,
 	) => Promise<MutationOverviewResult>;
 	cancelRequest: (input: RequestActionInput) => Promise<MutationOverviewResult>;
 	createRequest: (input: CreateEntryInput) => Promise<CreateRequestResult>;
-	createUser: (
-		input: AddFriendInput,
-	) => Promise<{ name: string; handle: string }>;
 	recordPartialPayment: (
 		input: RecordPaymentInput,
 	) => Promise<RecordPaymentResult>;
+	logout: () => Promise<{ ok: true }>;
 }
 
 export const defaultLedgerScreenGateway: LedgerScreenGateway = {
-	getOverview: (userId) => getLedgerOverviewFn({ data: { userId } }),
+	getOverview: () => getLedgerOverviewFn(),
 	approveRequest: (data) => approveLedgerRequestFn({ data }),
 	declineRequest: (data) => declineLedgerRequestFn({ data }),
 	cancelRequest: (data) => cancelLedgerRequestFn({ data }),
 	createRequest: (data) => createLedgerRequestFn({ data }),
-	createUser: (data) => createUserFn({ data }),
 	recordPartialPayment: async (data) => {
 		const res = await recordPartialPaymentFn({ data });
 		if (res.mode === "settled") {
@@ -101,4 +89,5 @@ export const defaultLedgerScreenGateway: LedgerScreenGateway = {
 			transaction: res.transaction,
 		};
 	},
+	logout: () => logoutFn(),
 };

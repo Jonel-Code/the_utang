@@ -2,10 +2,10 @@ import { Link } from "@tanstack/react-router";
 import {
 	ArrowLeft,
 	Loader2,
+	LogOut,
 	Moon,
 	Plus,
 	Sun,
-	UserPlus,
 	Users,
 } from "lucide-react";
 import {
@@ -14,15 +14,14 @@ import {
 } from "./LedgerScreenProvider";
 
 /**
- * Top desk navigation, quick actions, theme toggle, and active user switcher.
+ * Top desk navigation, quick actions, theme toggle, signed-in user badge, and sign out.
  * Consumes scoped `LedgerScreenStore` directly — zero props required.
  */
 export function AppDeskHeader() {
 	const screen = useLedgerScreen();
-	const { activeUserId, users, isDark, isDeskLoading, isRouteLoading } =
+	const { activeUser, isDark, isDeskLoading, isRouteLoading } =
 		useLedgerScreenShallow((s) => ({
-			activeUserId: s.overview.activeUser.id,
-			users: s.overview.users,
+			activeUser: s.overview.activeUser,
 			isDark: s.isDark,
 			isDeskLoading: s.isRouteLoading || s.activeNetworkLabel !== null,
 			isRouteLoading: s.isRouteLoading,
@@ -43,12 +42,12 @@ export function AppDeskHeader() {
 					<button
 						type="button"
 						disabled={isDeskLoading}
-						onClick={screen.openAddFriend}
+						onClick={screen.openConnectPeer}
 						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-ink)] shadow-2xs transition hover:-translate-y-0.5 disabled:opacity-55"
-						title="Add a friend"
+						title="Manage peers"
 					>
-						<UserPlus className="h-3.5 w-3.5" />
-						<span className="hidden sm:inline">Add friend</span>
+						<Users className="h-3.5 w-3.5" />
+						<span className="hidden sm:inline">Peers</span>
 					</button>
 
 					<button
@@ -81,37 +80,34 @@ export function AppDeskHeader() {
 					With friends
 				</h1>
 
-				<label
-					className={`inline-flex items-center gap-2 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs shadow-2xs transition-opacity ${
-						isRouteLoading ? "opacity-75" : ""
-					}`}
-				>
-					{isRouteLoading ? (
-						<Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--stamp-green)]" />
-					) : (
-						<Users className="h-3.5 w-3.5 text-[var(--paper-muted)]" />
-					)}
-					<span className="text-[var(--paper-muted)]">
-						{isRouteLoading ? "Switching…" : "Viewing as"}
-					</span>
-					<select
-						aria-label="Switch active user"
-						value={activeUserId}
-						disabled={isDeskLoading}
-						onChange={(e) => screen.switchUser(e.target.value)}
-						className="cursor-pointer bg-transparent pr-1 font-bold text-[var(--paper-ink)] outline-none disabled:cursor-wait"
+				<div className="flex items-center gap-2">
+					<div
+						className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs shadow-2xs transition-opacity ${
+							isRouteLoading ? "opacity-75" : ""
+						}`}
 					>
-						{users.map((user) => (
-							<option
-								key={user.id}
-								value={user.id}
-								className="bg-[var(--paper)] text-[var(--paper-ink)]"
-							>
-								{user.name} (@{user.handle})
-							</option>
-						))}
-					</select>
-				</label>
+						{isRouteLoading ? (
+							<Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--stamp-green)]" />
+						) : null}
+						<span className="font-semibold text-[var(--paper-ink)]">
+							{activeUser.name}
+						</span>
+						<span className="text-[var(--paper-muted)]">
+							@{activeUser.handle}
+						</span>
+					</div>
+
+					<button
+						type="button"
+						disabled={isDeskLoading}
+						onClick={() => void screen.signOut()}
+						aria-label="Sign out"
+						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-muted)] shadow-2xs transition hover:-translate-y-0.5 hover:text-[var(--paper-ink)] disabled:opacity-55"
+					>
+						<LogOut className="h-3.5 w-3.5" />
+						<span>Sign out</span>
+					</button>
+				</div>
 			</div>
 		</header>
 	);

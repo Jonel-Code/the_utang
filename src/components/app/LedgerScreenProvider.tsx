@@ -26,7 +26,7 @@ const LedgerScreenContext = createContext<LedgerScreenStore | null>(null);
 export interface LedgerScreenProviderProps {
 	loaderData: LedgerOverviewData;
 	isRouteLoading: boolean;
-	onNavigateUser: (userId: string) => void;
+	onSignedOut: () => void;
 	gateway?: LedgerScreenGateway;
 	children: ReactNode;
 }
@@ -43,7 +43,7 @@ export interface LedgerScreenProviderProps {
 export function LedgerScreenProvider({
 	loaderData,
 	isRouteLoading,
-	onNavigateUser,
+	onSignedOut,
 	gateway = defaultLedgerScreenGateway,
 	children,
 }: LedgerScreenProviderProps) {
@@ -52,12 +52,12 @@ export function LedgerScreenProvider({
 			initialOverview: loaderData,
 			isRouteLoading,
 			gateway,
-			onNavigateUser,
+			onSignedOut,
 		}),
 	);
 
-	// Keep navigation callback up to date without recreating the store
-	screen.setNavigateHandler(onNavigateUser);
+	// Keep sign-out callback up to date without recreating the store
+	screen.setSignedOutHandler(onSignedOut);
 
 	useEffect(() => {
 		screen.syncFromLoader(loaderData);
@@ -85,7 +85,7 @@ export function LedgerScreenProvider({
 
 /**
  * Access the stable `LedgerScreenStore` instance for calling commands
- * (`openNewEntry`, `toggleTheme`, `switchUser`, etc.) without subscribing to state re-renders.
+ * (`openNewEntry`, `toggleTheme`, `signOut`, etc.) without subscribing to state re-renders.
  */
 export function useLedgerScreen(): LedgerScreenStore {
 	const screen = useContext(LedgerScreenContext);

@@ -1,4 +1,3 @@
-export { AddFriendDialog, type AddFriendDialogProps } from "./AddFriendDialog";
 export { AppDeskHeader } from "./AppDeskHeader";
 export { AppLedgerDesk } from "./AppLedgerDesk";
 export { AppLedgerDialogs } from "./AppLedgerDialogs";
@@ -15,7 +14,6 @@ export {
 	useLedgerScreenShallow,
 } from "./LedgerScreenProvider";
 export {
-	type AddFriendInput,
 	type ApproveRequestResult,
 	type CreateEntryInput,
 	type CreateRequestResult,

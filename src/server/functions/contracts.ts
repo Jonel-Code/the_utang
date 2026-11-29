@@ -1,36 +1,45 @@
 import { createServerFn } from "@tanstack/react-start";
-import type { ContractStatus } from "#/orm/index.ts";
-import {
-	type CreateContractInput,
-	contractService,
-	type ListContractsFilter,
-	type UpdateContractInput,
-} from "../services/contract.service.ts";
+import { z } from "zod";
+import { ServiceError } from "../errors.ts";
+import { requireAuthMiddleware } from "../middleware/auth.ts";
+import { contractService } from "../services/contract.service.ts";
 
+const listContractsSchema = z
+	.object({
+		status: z
+			.enum(["draft", "active", "settled", "disputed", "cancelled"])
+			.optional(),
+	})
+	.optional();
+
+const contractIdSchema = z.object({
+	id: z.string().uuid("Invalid contract id."),
+});
+
+/** Scoped strictly to contracts where the authenticated caller is lender or borrower. */
 export const listContractsFn = createServerFn({ method: "GET" })
-	.validator((data?: ListContractsFilter) => data ?? {})
-	.handler(({ data }) => contractService.list(data));
-
-export const getContractFn = createServerFn({ method: "GET" })
-	.validator((data: { id: string }) => data)
-	.handler(({ data }) => contractService.getById(data.id));
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => listContractsSchema.parse(data) ?? {})
+	.handler(({ data, context }) =>
+		contractService.list({
+			userId: context.user.id,
+			status: data.status,
+		}),
+	);
 
 export const getContractWithTransactionsFn = createServerFn({ method: "GET" })
-	.validator((data: { id: string }) => data)
-	.handler(({ data }) => contractService.getWithTransactions(data.id));
-
-export const createContractFn = createServerFn({ method: "POST" })
-	.validator((data: CreateContractInput) => data)
-	.handler(({ data }) => contractService.create(data));
-
-export const updateContractFn = createServerFn({ method: "POST" })
-	.validator((data: { id: string; patch: UpdateContractInput }) => data)
-	.handler(({ data }) => contractService.update(data.id, data.patch));
-
-export const updateContractStatusFn = createServerFn({ method: "POST" })
-	.validator((data: { id: string; status: ContractStatus }) => data)
-	.handler(({ data }) => contractService.updateStatus(data.id, data.status));
-
-export const deleteContractFn = createServerFn({ method: "POST" })
-	.validator((data: { id: string }) => data)
-	.handler(({ data }) => contractService.remove(data.id));
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => contractIdSchema.parse(data))
+	.handler(async ({ data, context }) => {
+		const res = await contractService.getWithTransactions(data.id);
+		if (
+			res.contract.lenderId !== context.user.id &&
+			res.contract.borrowerId !== context.user.id
+		) {
+			throw new ServiceError(
+				"FORBIDDEN",
+				"You do not have access to this contract.",
+			);
+		}
+		return res;
+	});

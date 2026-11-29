@@ -13,10 +13,7 @@ import {
 	type LedgerEntryType,
 	type LedgerHistoryEntry,
 } from "../shared/ledger.types.ts";
-import type {
-	AddFriendInput,
-	LedgerScreenGateway,
-} from "./ledgerScreen.gateway.ts";
+import type { LedgerScreenGateway } from "./ledgerScreen.gateway.ts";
 
 const THEME_STORAGE_KEY = "peer-borrow-theme";
 const TOAST_DURATION_MS = 4500;
@@ -33,7 +30,7 @@ export interface AppToast {
 export type ActiveDialog =
 	| { kind: "none" }
 	| { kind: "new-entry" }
-	| { kind: "add-friend" }
+	| { kind: "connect-peer" }
 	| { kind: "entry-detail"; entry: LedgerHistoryEntry };
 
 export interface CreateEntryPayload {
@@ -72,7 +69,7 @@ export interface LedgerScreenStoreOptions {
 	initialOverview: LedgerOverviewData;
 	isRouteLoading?: boolean;
 	gateway: LedgerScreenGateway;
-	onNavigateUser?: (userId: string) => void;
+	onSignedOut?: () => void;
 }
 
 function getActionSuccessToast(
@@ -117,14 +114,14 @@ export class LedgerScreenStore {
 	readonly desk: LedgerDeskController;
 
 	private readonly gateway: LedgerScreenGateway;
-	private onNavigateUser?: (userId: string) => void;
+	private onSignedOut?: () => void;
 	private readonly bufferedActions = new Map<string, BufferedActionResult>();
 	private toastTimer: ReturnType<typeof setTimeout> | null = null;
 	private lastSyncedOverview: LedgerOverviewData;
 
 	constructor(options: LedgerScreenStoreOptions) {
 		this.gateway = options.gateway;
-		this.onNavigateUser = options.onNavigateUser;
+		this.onSignedOut = options.onSignedOut;
 		this.lastSyncedOverview = options.initialOverview;
 
 		this.store = createControllerStore<LedgerScreenState>({
@@ -172,15 +169,15 @@ export class LedgerScreenStore {
 		return this.store.getState();
 	}
 
-	setNavigateHandler(handler: ((userId: string) => void) | undefined): void {
-		this.onNavigateUser = handler;
+	setSignedOutHandler(handler: (() => void) | undefined): void {
+		this.onSignedOut = handler;
 	}
 
 	setRouteLoading(isRouteLoading: boolean): void {
 		this.store.setState({ isRouteLoading });
 	}
 
-	/** Syncs fresh route loader payload (e.g. after switching active user) */
+	/** Syncs fresh route loader payload (e.g. after route revalidation) */
 	syncFromLoader(nextOverview: LedgerOverviewData): void {
 		if (Object.is(this.lastSyncedOverview, nextOverview)) return;
 		this.lastSyncedOverview = nextOverview;
@@ -221,8 +218,8 @@ export class LedgerScreenStore {
 		this.store.setState({ activeDialog: { kind: "new-entry" } });
 	};
 
-	readonly openAddFriend = (): void => {
-		this.store.setState({ activeDialog: { kind: "add-friend" } });
+	readonly openConnectPeer = (): void => {
+		this.store.setState({ activeDialog: { kind: "connect-peer" } });
 	};
 
 	readonly openEntryDetail = (entry: LedgerHistoryEntry): void => {
@@ -249,21 +246,45 @@ export class LedgerScreenStore {
 		this.store.setState({ toast: null });
 	}
 
-	// ---- User & server commands ----
+	// ---- Auth & server commands ----
 
-	readonly switchUser = (nextUserId: string): void => {
-		this.desk.reset();
-		this.store.setState({ activeDialog: { kind: "none" } });
-		this.onNavigateUser?.(nextUserId);
+	readonly signOut = async (): Promise<void> => {
+		this.store.setState({ activeNetworkLabel: "Signing out…" });
+		try {
+			await this.gateway.logout();
+			this.bufferedActions.clear();
+			this.desk.reset();
+			this.store.setState({ activeDialog: { kind: "none" } });
+			this.onSignedOut?.();
+		} catch (err) {
+			this.showToast(
+				"error",
+				err instanceof Error ? err.message : "Could not sign out.",
+			);
+		} finally {
+			this.store.setState({ activeNetworkLabel: null });
+		}
+	};
+
+	readonly refreshOverview = async (): Promise<void> => {
+		this.store.setState({ activeNetworkLabel: "Refreshing ledger…" });
+		try {
+			const freshOverview = await this.gateway.getOverview();
+			this.commitOverview(freshOverview);
+		} catch (err) {
+			this.showToast(
+				"error",
+				err instanceof Error ? err.message : "Could not refresh ledger.",
+			);
+		} finally {
+			this.store.setState({ activeNetworkLabel: null });
+		}
 	};
 
 	readonly createEntry = async (payload: CreateEntryPayload): Promise<void> => {
 		this.setDialogSubmitting(true, "Sending slip…");
 		try {
-			const res = await this.gateway.createRequest({
-				fromUserId: this.state.overview.activeUser.id,
-				...payload,
-			});
+			const res = await this.gateway.createRequest(payload);
 			this.commitOverview(res.overview);
 			this.desk.requests.focus(res.transaction.id);
 			const friend = this.state.overview.users.find(
@@ -272,23 +293,9 @@ export class LedgerScreenStore {
 			this.showToast(
 				"ok",
 				friend
-					? `Sent slip to ${friend.name} — switch to @${friend.handle} to approve.`
+					? `Sent slip to ${friend.name} (@${friend.handle}) for confirmation.`
 					: "Slip sent for confirmation.",
 			);
-		} finally {
-			this.setDialogSubmitting(false, null);
-		}
-	};
-
-	readonly addFriend = async (payload: AddFriendInput): Promise<void> => {
-		this.setDialogSubmitting(true, "Adding friend…");
-		try {
-			const created = await this.gateway.createUser(payload);
-			const freshOverview = await this.gateway.getOverview(
-				this.state.overview.activeUser.id,
-			);
-			this.commitOverview(freshOverview);
-			this.showToast("ok", `Added ${created.name} (@${created.handle}).`);
 		} finally {
 			this.setDialogSubmitting(false, null);
 		}
@@ -301,7 +308,6 @@ export class LedgerScreenStore {
 		try {
 			const res = await this.gateway.recordPartialPayment({
 				transactionId: payload.transactionId,
-				actorUserId: this.state.overview.activeUser.id,
 				amount: payload.amount,
 				note: payload.note,
 			});
@@ -341,7 +347,6 @@ export class LedgerScreenStore {
 			if (action === "approve") {
 				const res = await this.gateway.approveRequest({
 					transactionId: requestId,
-					actorUserId,
 				});
 				if (this.state.overview.activeUser.id !== actorUserId) return false;
 				this.bufferedActions.set(requestId, {
@@ -357,7 +362,6 @@ export class LedgerScreenStore {
 			if (action === "decline") {
 				const res = await this.gateway.declineRequest({
 					transactionId: requestId,
-					actorUserId,
 				});
 				if (this.state.overview.activeUser.id !== actorUserId) return false;
 				this.bufferedActions.set(requestId, {
@@ -370,7 +374,6 @@ export class LedgerScreenStore {
 
 			const res = await this.gateway.cancelRequest({
 				transactionId: requestId,
-				actorUserId,
 			});
 			if (this.state.overview.activeUser.id !== actorUserId) return false;
 			this.bufferedActions.set(requestId, {

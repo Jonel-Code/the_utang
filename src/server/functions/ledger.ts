@@ -1,36 +1,83 @@
 import { createServerFn } from "@tanstack/react-start";
-import {
-	type CreateLedgerRequestInput,
-	ledgerService,
-	type RecordPartialPaymentInput,
-} from "../services/ledger.service.ts";
+import { z } from "zod";
+import { requireAuthMiddleware } from "../middleware/auth.ts";
+import { ledgerService } from "../services/ledger.service.ts";
+
+const uuidSchema = z.string().uuid("Invalid identifier.");
+
+const createLedgerRequestSchema = z.object({
+	toUserId: uuidSchema,
+	type: z.enum(["credit", "borrow", "repayment"]),
+	amount: z
+		.number()
+		.finite()
+		.positive("Amount must be greater than zero.")
+		.max(1_000_000),
+	note: z.string().trim().min(1, "Add a short note.").max(255),
+	contractId: uuidSchema.nullable().optional(),
+});
+
+const requestActionSchema = z.object({
+	transactionId: uuidSchema,
+});
+
+const recordPartialPaymentSchema = z.object({
+	transactionId: uuidSchema,
+	amount: z
+		.number()
+		.finite()
+		.positive("Payment amount must be greater than zero.")
+		.max(1_000_000),
+	note: z.string().trim().max(255).optional(),
+});
 
 export const getLedgerOverviewFn = createServerFn({ method: "GET" })
-	.validator((data?: { userId?: string }) => data ?? {})
-	.handler(({ data }) => ledgerService.getOverview(data.userId));
+	.middleware([requireAuthMiddleware])
+	.handler(({ context }) => ledgerService.getOverview(context.user.id));
 
 export const createLedgerRequestFn = createServerFn({ method: "POST" })
-	.validator((data: CreateLedgerRequestInput) => data)
-	.handler(({ data }) => ledgerService.createRequest(data));
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => createLedgerRequestSchema.parse(data))
+	.handler(({ data, context }) =>
+		ledgerService.createRequest({
+			fromUserId: context.user.id,
+			toUserId: data.toUserId,
+			type: data.type,
+			amount: data.amount,
+			note: data.note,
+			contractId: data.contractId ?? null,
+		}),
+	);
 
 export const approveLedgerRequestFn = createServerFn({ method: "POST" })
-	.validator((data: { transactionId: string; actorUserId: string }) => data)
-	.handler(({ data }) =>
-		ledgerService.approveRequest(data.transactionId, data.actorUserId),
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => requestActionSchema.parse(data))
+	.handler(({ data, context }) =>
+		ledgerService.approveRequest(data.transactionId, context.user.id),
 	);
 
 export const declineLedgerRequestFn = createServerFn({ method: "POST" })
-	.validator((data: { transactionId: string; actorUserId: string }) => data)
-	.handler(({ data }) =>
-		ledgerService.declineRequest(data.transactionId, data.actorUserId),
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => requestActionSchema.parse(data))
+	.handler(({ data, context }) =>
+		ledgerService.declineRequest(data.transactionId, context.user.id),
 	);
 
 export const cancelLedgerRequestFn = createServerFn({ method: "POST" })
-	.validator((data: { transactionId: string; actorUserId: string }) => data)
-	.handler(({ data }) =>
-		ledgerService.cancelRequest(data.transactionId, data.actorUserId),
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => requestActionSchema.parse(data))
+	.handler(({ data, context }) =>
+		ledgerService.cancelRequest(data.transactionId, context.user.id),
 	);
 
 export const recordPartialPaymentFn = createServerFn({ method: "POST" })
-	.validator((data: RecordPartialPaymentInput) => data)
-	.handler(({ data }) => ledgerService.recordPartialPayment(data));
+	.middleware([requireAuthMiddleware])
+	.validator((data: unknown) => recordPartialPaymentSchema.parse(data))
+	.handler(({ data, context }) =>
+		ledgerService.recordPartialPayment({
+			transactionId: data.transactionId,
+			actorUserId: context.user.id,
+			amount: data.amount,
+			note: data.note,
+		}),
+	);

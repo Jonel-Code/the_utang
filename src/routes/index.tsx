@@ -1,12 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, Handshake, ReceiptText, Split } from "lucide-react";
 import { ReceiptPaper } from "#/components/shared";
+import { getSessionFn } from "#/server/index.ts";
 
 export const Route = createFileRoute("/")({
+	loader: () => getSessionFn(),
 	component: Home,
 });
 
 function Home() {
+	const { user } = Route.useLoaderData();
+
 	return (
 		<div className="min-h-screen bg-[var(--desk-bg)] text-[var(--paper-ink)]">
 			<main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-12 sm:py-16">
@@ -14,13 +18,33 @@ function Home() {
 					<span className="hand-display text-2xl font-bold tracking-tight">
 						Peer Borrow
 					</span>
-					<Link
-						to="/app"
-						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-4 py-1.5 text-sm font-semibold text-[var(--paper-ink)] shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
-					>
-						Open ledger
-						<ArrowRight className="h-3.5 w-3.5" />
-					</Link>
+					<div className="flex items-center gap-2">
+						{user ? (
+							<Link
+								to="/app"
+								className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-4 py-1.5 text-sm font-semibold text-[var(--paper-ink)] shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
+							>
+								Open ledger (@{user.handle})
+								<ArrowRight className="h-3.5 w-3.5" />
+							</Link>
+						) : (
+							<>
+								<Link
+									to="/login"
+									className="rounded-full px-3.5 py-1.5 text-sm font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
+								>
+									Sign in
+								</Link>
+								<Link
+									to="/signup"
+									className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-4 py-1.5 text-sm font-semibold text-[var(--paper-ink)] shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
+								>
+									Get started
+									<ArrowRight className="h-3.5 w-3.5" />
+								</Link>
+							</>
+						)}
+					</div>
 				</header>
 
 				<ReceiptPaper
@@ -43,17 +67,31 @@ function Home() {
 					</p>
 
 					<div className="mt-7 flex flex-wrap items-center gap-3">
-						<Link
-							to="/app"
-							className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
-						>
-							Open your ledger
-							<ArrowRight className="h-4 w-4" />
-						</Link>
-						<span className="text-xs text-[var(--paper-muted)]">
-							Backed by live Postgres · Switch between friends to test both
-							sides
-						</span>
+						{user ? (
+							<Link
+								to="/app"
+								className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
+							>
+								Open your ledger
+								<ArrowRight className="h-4 w-4" />
+							</Link>
+						) : (
+							<>
+								<Link
+									to="/signup"
+									className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
+								>
+									Create your book
+									<ArrowRight className="h-4 w-4" />
+								</Link>
+								<Link
+									to="/login"
+									className="inline-flex items-center gap-2 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-5 py-3 text-sm font-semibold text-[var(--paper-ink)] transition hover:-translate-y-0.5"
+								>
+									Sign in
+								</Link>
+							</>
+						)}
 					</div>
 				</ReceiptPaper>
 
@@ -102,7 +140,7 @@ function Home() {
 					<div className="mt-6 flex items-center gap-2 border-t border-dashed border-[var(--paper-border-strong)] pt-4 text-xs text-[var(--paper-muted)]">
 						<Check className="h-3.5 w-3.5 text-[var(--stamp-green)]" />
 						<span>
-							Ready locally with sample friends & live database persistence.
+							Private peer-only ledgers backed by Postgres & signed sessions.
 						</span>
 					</div>
 				</ReceiptPaper>

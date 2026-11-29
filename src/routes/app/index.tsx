@@ -14,37 +14,26 @@ import {
 import { getLedgerOverviewFn } from "#/server/index.ts";
 
 export const Route = createFileRoute("/app/")({
-	validateSearch: (search: Record<string, unknown>): { as?: string } => ({
-		as:
-			typeof search.as === "string" && search.as.trim() ? search.as : undefined,
-	}),
-	loaderDeps: ({ search }) => ({ as: search.as }),
 	staleTime: 0,
 	gcTime: 0,
-	loader: ({ deps }) => getLedgerOverviewFn({ data: { userId: deps.as } }),
+	loader: () => getLedgerOverviewFn(),
 	component: AppLedgerPage,
 });
 
 function AppLedgerPage() {
 	const loaderData = Route.useLoaderData();
-	const navigate = useNavigate({ from: "/app/" });
+	const navigate = useNavigate();
 	const isRouteLoading = useRouterState({ select: (s) => s.isLoading });
 
-	const handleNavigateUser = useCallback(
-		(nextUserId: string) => {
-			void navigate({
-				search: { as: nextUserId },
-				replace: true,
-			});
-		},
-		[navigate],
-	);
+	const handleSignedOut = useCallback(() => {
+		void navigate({ to: "/login", replace: true });
+	}, [navigate]);
 
 	return (
 		<LedgerScreenProvider
 			loaderData={loaderData}
 			isRouteLoading={isRouteLoading}
-			onNavigateUser={handleNavigateUser}
+			onSignedOut={handleSignedOut}
 		>
 			<div className="min-h-screen bg-[var(--desk-bg)] text-[var(--paper-ink)]">
 				<AppStatusBar />

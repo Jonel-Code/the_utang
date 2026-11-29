@@ -1,4 +1,7 @@
 import { Contract, Transaction, User } from "#/models/index.ts";
+import { hashPassword } from "./auth/crypto.ts";
+
+export const DEMO_USER_PASSWORD = "password123";
 
 let seedPromise: Promise<void> | null = null;
 
@@ -21,36 +24,50 @@ async function runSeedIfEmpty(): Promise<void> {
 	const existing = await User.query().limit(1).get();
 	if (existing.length > 0) return;
 
+	const passwordHash = await hashPassword(DEMO_USER_PASSWORD);
+
 	const [alex, maya, devon, elena, samir, noah] = await Promise.all([
 		User.create({
 			name: "Alex Rivera",
 			handle: "alex",
 			email: "alex@peerborrow.local",
+			emailVerified: true,
+			passwordHash,
 		}),
 		User.create({
 			name: "Maya Lin",
 			handle: "maya",
 			email: "maya@peerborrow.local",
+			emailVerified: true,
+			passwordHash,
 		}),
 		User.create({
 			name: "Devon Brooks",
 			handle: "devon",
 			email: "devon@peerborrow.local",
+			emailVerified: true,
+			passwordHash,
 		}),
 		User.create({
 			name: "Elena Cruz",
 			handle: "elena",
 			email: "elena@peerborrow.local",
+			emailVerified: true,
+			passwordHash,
 		}),
 		User.create({
 			name: "Samir Patel",
 			handle: "samir",
 			email: "samir@peerborrow.local",
+			emailVerified: true,
+			passwordHash,
 		}),
 		User.create({
 			name: "Noah Kim",
 			handle: "noah",
 			email: "noah@peerborrow.local",
+			emailVerified: true,
+			passwordHash,
 		}),
 	]);
 
