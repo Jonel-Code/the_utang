@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import type { LedgerOverviewData } from "../../server/services/ledger.service.ts";
 import { shallowEqual } from "../shared/controllers/createStore.ts";
 import type { LedgerScreenGateway } from "./ledgerScreen.gateway.ts";

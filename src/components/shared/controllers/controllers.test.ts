@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vitest";
 import type { LedgerHistoryEntry, LedgerUpdateRequest } from "../ledger.types";
 import { createLedgerDeskController } from "./ledgerDesk.controller.ts";
 import { createLedgerHistoryController } from "./ledgerHistory.controller.ts";
