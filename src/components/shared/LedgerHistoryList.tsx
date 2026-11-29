@@ -105,27 +105,65 @@ function buildPencilStrokePaths(seedKey: string): {
 		return x - Math.floor(x);
 	};
 
-	const segments = 14;
-	const startY = 8.5 + (rand(1) - 0.5) * 2.2;
-	const endTilt = (rand(2) - 0.5) * 2.8;
+	const clampX = (x: number) => Math.max(2, Math.min(398, x));
+	const clampY = (y: number) => Math.max(3, Math.min(41, y));
 
-	const primaryPts: string[] = [`M 2 ${startY.toFixed(1)}`];
-	const secondaryPts: string[] = [
-		`M 6 ${(startY + (rand(3) - 0.5) * 1.8).toFixed(1)}`,
-	];
+	// Primary pass: continuous hand-drawn scribble in the backslash (\) direction
+	// Each downstroke slashes top-left -> bottom-right (\), then flicks steeply back up
+	// to start the next backslash stroke across the row.
+	const primaryPts: string[] = [];
+	const secondaryPts: string[] = [];
 
-	for (let i = 1; i <= segments; i += 1) {
-		const t = i / segments;
-		const x = 2 + t * 396;
-		const drift = startY + t * endTilt;
-		const wobbleA = (rand(i * 7 + 5) - 0.5) * 2.4;
-		const wobbleB = (rand(i * 11 + 13) - 0.5) * 2.8;
-		primaryPts.push(`L ${x.toFixed(1)} ${(drift + wobbleA).toFixed(1)}`);
-		if (i < segments) {
+	let cursorX = 4 + rand(1) * 6;
+	let topY = clampY(7 + rand(2) * 5);
+	primaryPts.push(`M ${cursorX.toFixed(1)} ${topY.toFixed(1)}`);
+
+	let idx = 0;
+	while (cursorX < 378 && idx < 28) {
+		idx += 1;
+		// Backslash downstroke (\): top-left to bottom-right
+		const slashDx = 17 + rand(idx * 11 + 3) * 9; // 17–26px right
+		const botX = clampX(cursorX + slashDx);
+		const botY = clampY(31 + rand(idx * 13 + 7) * 7.5); // 31–38.5
+
+		const downCtrlX = (cursorX + botX) * 0.5 + (rand(idx * 17 + 5) - 0.5) * 4;
+		const downCtrlY = (topY + botY) * 0.5 + (rand(idx * 19 + 9) - 0.5) * 3.5;
+		primaryPts.push(
+			`Q ${downCtrlX.toFixed(1)} ${downCtrlY.toFixed(1)}, ${botX.toFixed(1)} ${botY.toFixed(1)}`,
+		);
+
+		// Advance to next top peak (usually slightly left of botX so strokes overlap like a fast scribble)
+		const step = 13 + rand(idx * 23 + 11) * 7.5; // 13–20.5
+		const nextX = cursorX + step;
+		if (nextX >= 384) {
+			break;
+		}
+		const nextTopY = clampY(6.5 + rand(idx * 29 + 13) * 6.5);
+
+		// Quick upward return flick to the next top-left start point
+		const upCp1x = clampX(botX + 1.5 + rand(idx * 31 + 17) * 3.5);
+		const upCp1y = clampY(botY - 6 - rand(idx * 37 + 19) * 5);
+		const upCp2x = clampX(nextX - 2 - rand(idx * 41 + 23) * 3.5);
+		const upCp2y = clampY(nextTopY + 5 + rand(idx * 43 + 29) * 5);
+		primaryPts.push(
+			`C ${upCp1x.toFixed(1)} ${upCp1y.toFixed(1)}, ${upCp2x.toFixed(1)} ${upCp2y.toFixed(1)}, ${nextX.toFixed(1)} ${nextTopY.toFixed(1)}`,
+		);
+
+		// Secondary pass: lighter, slightly wider backslash (\) accents on alternating strokes
+		if (idx % 2 === 1 && rand(idx * 47 + 31) > 0.22) {
+			const sStartX = clampX(cursorX - 2 + rand(idx * 53 + 3) * 5);
+			const sStartY = clampY(topY - 1.5 + rand(idx * 59 + 5) * 4);
+			const sEndX = clampX(sStartX + slashDx + 2 + rand(idx * 61 + 7) * 5);
+			const sEndY = clampY(botY + (rand(idx * 67 + 11) - 0.5) * 4);
+			const sMidX = (sStartX + sEndX) * 0.5 + (rand(idx * 71 + 13) - 0.5) * 3;
+			const sMidY = (sStartY + sEndY) * 0.5 + (rand(idx * 73 + 17) - 0.5) * 3;
 			secondaryPts.push(
-				`L ${(x - 2).toFixed(1)} ${(drift + 0.6 + wobbleB).toFixed(1)}`,
+				`M ${sStartX.toFixed(1)} ${sStartY.toFixed(1)} Q ${sMidX.toFixed(1)} ${sMidY.toFixed(1)}, ${sEndX.toFixed(1)} ${sEndY.toFixed(1)}`,
 			);
 		}
+
+		cursorX = nextX;
+		topY = nextTopY;
 	}
 
 	return {
@@ -702,20 +740,20 @@ export function LedgerHistoryList({
 											<div
 												className={cn(
 													"relative flex items-center justify-between gap-3",
-													isCleared && "opacity-80",
+													isCleared && "opacity-85",
 												)}
 											>
-												{/* Hand-drawn uneven graphite pencil cross-out for cleared items */}
+												{/* Hand-drawn wavy graphite pencil scribble cross-out for cleared items */}
 												{isCleared
 													? (() => {
 															const strokes = buildPencilStrokePaths(entry.id);
 															return (
 																<svg
 																	aria-hidden="true"
-																	viewBox="0 0 400 18"
+																	viewBox="0 0 400 44"
 																	preserveAspectRatio="none"
 																	className={cn(
-																		"pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-5 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--notebook-muted)]",
+																		"pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-10 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--notebook-ink)]",
 																		isNewlyWritten && "pencil-cross-draw",
 																	)}
 																>
@@ -724,8 +762,8 @@ export function LedgerHistoryList({
 																			d={strokes.primary}
 																			fill="none"
 																			stroke="currentColor"
-																			strokeOpacity="0.54"
-																			strokeWidth="1.85"
+																			strokeOpacity="0.52"
+																			strokeWidth="1.75"
 																			strokeLinecap="round"
 																			strokeLinejoin="round"
 																		/>
@@ -733,11 +771,10 @@ export function LedgerHistoryList({
 																			d={strokes.secondary}
 																			fill="none"
 																			stroke="currentColor"
-																			strokeOpacity="0.24"
-																			strokeWidth="1.05"
+																			strokeOpacity="0.3"
+																			strokeWidth="1.2"
 																			strokeLinecap="round"
 																			strokeLinejoin="round"
-																			strokeDasharray="18 3 9 2 24 4"
 																		/>
 																	</g>
 																</svg>
@@ -767,7 +804,10 @@ export function LedgerHistoryList({
 												{/* Dotted notebook leader line */}
 												<span
 													aria-hidden="true"
-													className="hidden h-px flex-1 border-b border-dotted border-[var(--paper-border-strong)] sm:block"
+													className={cn(
+														"hidden h-px flex-1 border-b border-dotted border-[var(--paper-border-strong)] sm:block",
+														isCleared && "opacity-25",
+													)}
 												/>
 
 												<div className="flex shrink-0 items-center gap-2 text-right">
@@ -780,8 +820,8 @@ export function LedgerHistoryList({
 																		progress.remainingAmount === 0
 																			? "text-[var(--notebook-muted)]"
 																			: signedAmount >= 0
-																				? "text-[var(--notebook-credit)]"
-																				: "text-[var(--notebook-borrow)]",
+																				? "notebook-amount-credit text-[var(--notebook-credit)]"
+																				: "notebook-amount-borrow text-[var(--notebook-borrow)]",
 																	)}
 																>
 																	{progress.remainingAmount === 0
@@ -798,7 +838,7 @@ export function LedgerHistoryList({
 																				{ compactDecimals: true },
 																			)} left`}
 																</p>
-																<p className="mt-0.5 text-xs text-[var(--notebook-muted)] tabular-nums">
+																<p className="mt-1 text-xs font-medium text-[var(--notebook-muted)] tabular-nums">
 																	{progress.remainingAmount === 0
 																		? "All paid"
 																		: progress.hasPendingPayments
@@ -836,8 +876,8 @@ export function LedgerHistoryList({
 																		isCleared
 																			? "text-[var(--notebook-muted)]"
 																			: signedAmount >= 0
-																				? "text-[var(--notebook-credit)]"
-																				: "text-[var(--notebook-borrow)]",
+																				? "notebook-amount-credit text-[var(--notebook-credit)]"
+																				: "notebook-amount-borrow text-[var(--notebook-borrow)]",
 																	)}
 																>
 																	{formatLedgerCurrency(
@@ -848,7 +888,7 @@ export function LedgerHistoryList({
 																	)}
 																</p>
 																{progress.hasPendingPayments && !isCleared ? (
-																	<p className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--notebook-borrow)] tabular-nums">
+																	<p className="mt-1 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--notebook-borrow)] tabular-nums">
 																		<Clock
 																			className="h-3 w-3 shrink-0"
 																			aria-hidden="true"
@@ -875,7 +915,7 @@ export function LedgerHistoryList({
 																		</span>
 																	</p>
 																) : (
-																	<p className="mt-0.5 text-xs text-[var(--notebook-muted)]">
+																	<p className="mt-1 text-xs font-medium text-[var(--notebook-muted)]">
 																		{formatEntryDate(entry.occurredAt, locale)}
 																	</p>
 																)}
@@ -1057,10 +1097,10 @@ export function LedgerHistoryList({
 															})}
 
 															{progress.remainingAmount > 0 ? (
-																<li className="flex items-center justify-between gap-2 pt-0.5 text-[var(--notebook-muted)]">
+																<li className="flex items-center justify-between gap-2 pt-0.5 font-medium text-[var(--notebook-ink)]/90">
 																	<span className="flex flex-wrap items-center gap-2">
 																		<Circle
-																			className="h-3.5 w-3.5 shrink-0 opacity-65"
+																			className="h-3.5 w-3.5 shrink-0 text-[var(--notebook-muted)]"
 																			aria-hidden="true"
 																		/>
 																		<span>
