@@ -1,5 +1,6 @@
-import { Contract, Transaction, User } from "#/models/index.ts";
+import { Contract, PeerConnection, Transaction, User } from "#/models/index.ts";
 import { hashPassword } from "./auth/crypto.ts";
+import { canonicalPair } from "./services/peer.helpers.ts";
 
 export const DEMO_USER_PASSWORD = "password123";
 
@@ -70,6 +71,20 @@ async function runSeedIfEmpty(): Promise<void> {
 			passwordHash,
 		}),
 	]);
+
+	// Connect Alex with all seeded friends so demo ledger workflows work out of the box
+	await Promise.all(
+		[maya, devon, elena, samir, noah].map((friend) => {
+			const { userLowId, userHighId } = canonicalPair(alex.id, friend.id);
+			return PeerConnection.create({
+				userLowId,
+				userHighId,
+				requestedById: alex.id,
+				status: "accepted",
+				blockedById: null,
+			});
+		}),
+	);
 
 	const now = Date.now();
 	const daysAgo = (days: number, hours = 0) =>

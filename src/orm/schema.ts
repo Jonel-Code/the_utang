@@ -1,12 +1,14 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
 	boolean,
+	check,
 	index,
 	numeric,
 	pgEnum,
 	pgTable,
 	text,
 	timestamp,
+	uniqueIndex,
 	uuid,
 	varchar,
 } from "drizzle-orm/pg-core";
@@ -32,6 +34,20 @@ export const transactionStatusEnum = pgEnum("transaction_status", [
 	"disputed",
 	"declined",
 	"cancelled",
+]);
+
+export const peerConnectionStatusEnum = pgEnum("peer_connection_status", [
+	"pending",
+	"accepted",
+	"declined",
+	"blocked",
+]);
+
+export const peerInviteStatusEnum = pgEnum("peer_invite_status", [
+	"pending",
+	"accepted",
+	"revoked",
+	"expired",
 ]);
 
 export const users = pgTable("users", {
@@ -148,12 +164,90 @@ export const transactions = pgTable(
 	],
 );
 
+export const peerConnections = pgTable(
+	"peer_connections",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		userLowId: uuid("user_low_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		userHighId: uuid("user_high_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		requestedById: uuid("requested_by_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		status: peerConnectionStatusEnum("status").default("pending").notNull(),
+		blockedById: uuid("blocked_by_id").references(() => users.id, {
+			onDelete: "set null",
+		}),
+		nicknameByLow: varchar("nickname_by_low", { length: 80 }),
+		nicknameByHigh: varchar("nickname_by_high", { length: 80 }),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [
+		uniqueIndex("peer_connections_pair_unique_idx").on(
+			table.userLowId,
+			table.userHighId,
+		),
+		index("peer_connections_user_low_idx").on(table.userLowId),
+		index("peer_connections_user_high_idx").on(table.userHighId),
+		index("peer_connections_status_idx").on(table.status),
+		check(
+			"peer_connections_canonical_order_check",
+			sql`${table.userLowId} < ${table.userHighId}`,
+		),
+	],
+);
+
+export const peerInvites = pgTable(
+	"peer_invites",
+	{
+		id: uuid("id").defaultRandom().primaryKey(),
+		inviterId: uuid("inviter_id")
+			.notNull()
+			.references(() => users.id, { onDelete: "cascade" }),
+		tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+		inviteeEmail: varchar("invitee_email", { length: 255 }),
+		inviteeLabel: varchar("invitee_label", { length: 120 }),
+		status: peerInviteStatusEnum("status").default("pending").notNull(),
+		acceptedByUserId: uuid("accepted_by_user_id").references(() => users.id, {
+			onDelete: "set null",
+		}),
+		expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+		createdAt: timestamp("created_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+		updatedAt: timestamp("updated_at", { withTimezone: true })
+			.defaultNow()
+			.notNull(),
+	},
+	(table) => [
+		index("peer_invites_inviter_idx").on(table.inviterId),
+		index("peer_invites_status_idx").on(table.status),
+		index("peer_invites_expires_idx").on(table.expiresAt),
+	],
+);
+
 export const usersRelations = relations(users, ({ many }) => ({
 	sessions: many(sessions),
 	contractsAsLender: many(contracts, { relationName: "lender" }),
 	contractsAsBorrower: many(contracts, { relationName: "borrower" }),
 	sentTransactions: many(transactions, { relationName: "fromUser" }),
 	receivedTransactions: many(transactions, { relationName: "toUser" }),
+	peerConnectionsAsLow: many(peerConnections, { relationName: "peerLowUser" }),
+	peerConnectionsAsHigh: many(peerConnections, {
+		relationName: "peerHighUser",
+	}),
+	peerInvitesSent: many(peerInvites, { relationName: "peerInviter" }),
+	peerInvitesAccepted: many(peerInvites, {
+		relationName: "peerInviteAcceptor",
+	}),
 }));
 
 export const sessionsRelations = relations(sessions, ({ one }) => ({
@@ -194,6 +288,45 @@ export const transactionsRelations = relations(transactions, ({ one }) => ({
 	}),
 }));
 
+export const peerConnectionsRelations = relations(
+	peerConnections,
+	({ one }) => ({
+		userLow: one(users, {
+			fields: [peerConnections.userLowId],
+			references: [users.id],
+			relationName: "peerLowUser",
+		}),
+		userHigh: one(users, {
+			fields: [peerConnections.userHighId],
+			references: [users.id],
+			relationName: "peerHighUser",
+		}),
+		requestedBy: one(users, {
+			fields: [peerConnections.requestedById],
+			references: [users.id],
+			relationName: "peerRequestedBy",
+		}),
+		blockedBy: one(users, {
+			fields: [peerConnections.blockedById],
+			references: [users.id],
+			relationName: "peerBlockedBy",
+		}),
+	}),
+);
+
+export const peerInvitesRelations = relations(peerInvites, ({ one }) => ({
+	inviter: one(users, {
+		fields: [peerInvites.inviterId],
+		references: [users.id],
+		relationName: "peerInviter",
+	}),
+	acceptedBy: one(users, {
+		fields: [peerInvites.acceptedByUserId],
+		references: [users.id],
+		relationName: "peerInviteAcceptor",
+	}),
+}));
+
 export type UserRecord = typeof users.$inferSelect;
 export type NewUserRecord = typeof users.$inferInsert;
 
@@ -209,3 +342,12 @@ export type NewTransactionRecord = typeof transactions.$inferInsert;
 export type TransactionType = (typeof transactionTypeEnum.enumValues)[number];
 export type TransactionStatus =
 	(typeof transactionStatusEnum.enumValues)[number];
+
+export type PeerConnectionRecord = typeof peerConnections.$inferSelect;
+export type NewPeerConnectionRecord = typeof peerConnections.$inferInsert;
+export type PeerConnectionStatus =
+	(typeof peerConnectionStatusEnum.enumValues)[number];
+
+export type PeerInviteRecord = typeof peerInvites.$inferSelect;
+export type NewPeerInviteRecord = typeof peerInvites.$inferInsert;
+export type PeerInviteStatus = (typeof peerInviteStatusEnum.enumValues)[number];

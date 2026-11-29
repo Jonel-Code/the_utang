@@ -3,7 +3,7 @@ import type {
 	LedgerHistoryEntry,
 	LedgerUpdateRequest,
 } from "#/components/shared/ledger.types.ts";
-import { Contract, Transaction, User } from "#/models/index.ts";
+import { Contract, PeerConnection, Transaction, User } from "#/models/index.ts";
 import type { TransactionRecord, UserRecord } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
 import {
@@ -11,6 +11,7 @@ import {
 	roundMoney,
 	viewTypeForUser,
 } from "./consolidation.ts";
+import { otherUserIdInPair, peerService } from "./peer.service.ts";
 
 export interface LedgerUserSummary {
 	id: string;
@@ -38,7 +39,10 @@ export interface OpenLoanItem {
 
 export interface LedgerOverviewData {
 	activeUser: LedgerUserSummary;
+	/** Accepted peers only (never exposes global users or emails). */
 	users: LedgerUserSummary[];
+	/** Number of incoming pending peer requests awaiting this user's response. */
+	pendingPeerRequestCount?: number;
 	totalCredits: number;
 	totalBorrowed: number;
 	netBalance: number;
@@ -126,14 +130,52 @@ export const ledgerService = {
 		}
 		const activeUserRecord = activeUserModel.toJSON();
 
-		const allUsers = (await User.query().orderBy("createdAt", "asc").get()).map(
-			(u) => u.toJSON(),
-		);
-		const usersById = new Map(allUsers.map((u) => [u.id, u]));
-		const txModels = await Transaction.forUser(activeUserRecord.id)
-			.latest("occurredAt")
-			.get();
+		const [connectionModels, txModels] = await Promise.all([
+			PeerConnection.forUser(activeUserRecord.id).get(),
+			Transaction.forUser(activeUserRecord.id).latest("occurredAt").get(),
+		]);
+
+		const acceptedPeerIds = new Set<string>();
+		let pendingPeerRequestCount = 0;
+
+		for (const conn of connectionModels) {
+			if (conn.status === "accepted") {
+				acceptedPeerIds.add(otherUserIdInPair(conn, activeUserRecord.id));
+			} else if (
+				conn.status === "pending" &&
+				conn.requestedById !== activeUserRecord.id
+			) {
+				pendingPeerRequestCount += 1;
+			}
+		}
+
 		const txns = txModels.map((tx) => tx.toJSON());
+
+		// Fetch only accepted peers + historical transaction counterparties (never full users table)
+		const neededUserIds = new Set<string>(acceptedPeerIds);
+		for (const tx of txns) {
+			const counterpartyId =
+				tx.fromUserId === activeUserRecord.id ? tx.toUserId : tx.fromUserId;
+			neededUserIds.add(counterpartyId);
+		}
+
+		const relatedUsers =
+			neededUserIds.size > 0
+				? (
+						await User.whereIn("id", Array.from(neededUserIds))
+							.orderBy("createdAt", "asc")
+							.get()
+					).map((u) => u.toJSON())
+				: [];
+
+		const usersById = new Map<string, UserRecord>([
+			[activeUserRecord.id, activeUserRecord],
+			...relatedUsers.map((u): [string, UserRecord] => [u.id, u]),
+		]);
+
+		const acceptedPeers = relatedUsers
+			.filter((u) => acceptedPeerIds.has(u.id))
+			.map(toUserSummary);
 
 		const pendingRequests: LedgerUpdateRequest[] = [];
 		const pairTxnsByCounterparty = new Map<string, TransactionRecord[]>();
@@ -212,7 +254,8 @@ export const ledgerService = {
 
 		return {
 			activeUser: toUserSummary(activeUserRecord),
-			users: allUsers.map(toUserSummary),
+			users: acceptedPeers,
+			pendingPeerRequestCount,
 			totalCredits,
 			totalBorrowed,
 			netBalance: roundMoney(totalCredits - totalBorrowed),
@@ -254,6 +297,9 @@ export const ledgerService = {
 		if (!fromUser || !toUser) {
 			throw new ServiceError("NOT_FOUND", "Selected friend was not found.");
 		}
+
+		// Enforce explicit peer graph: only accepted (non-blocked) peers can create new slips
+		await peerService.assertConnected(input.fromUserId, input.toUserId);
 
 		let contractId: string | null = input.contractId ?? null;
 
@@ -313,6 +359,17 @@ export const ledgerService = {
 			throw new ServiceError(
 				"FORBIDDEN",
 				"Only the recipient of a request can approve it.",
+			);
+		}
+
+		// Prevent approving new loans across an active block while allowing repayments on existing debt
+		if (
+			tx.type !== "repayment" &&
+			(await peerService.isBlockedBetween(tx.fromUserId, tx.toUserId))
+		) {
+			throw new ServiceError(
+				"FORBIDDEN",
+				"Cannot approve a new loan slip while a block is active between peers.",
 			);
 		}
 
@@ -495,6 +552,20 @@ export const ledgerService = {
 		// When the lender records receiving money, settle immediately.
 		// When the borrower logs paying back, send a pending receipt for the lender to confirm.
 		const actorIsLender = input.actorUserId === lenderId;
+
+		// Existing confirmed loans remain settleable by the lender even if blocked or unfriended,
+		// so blocking cannot erase owed balances. However, a blocked borrower cannot send new
+		// pending repayment notifications.
+		if (
+			!actorIsLender &&
+			(await peerService.isBlockedBetween(lenderId, borrowerId))
+		) {
+			throw new ServiceError(
+				"FORBIDDEN",
+				"Cannot send a pending repayment request while a block is active between peers.",
+			);
+		}
+
 		const repaymentStatus = actorIsLender ? "settled" : "pending";
 
 		const created = await Transaction.create({
