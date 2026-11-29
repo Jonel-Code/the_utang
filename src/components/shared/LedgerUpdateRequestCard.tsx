@@ -1,5 +1,19 @@
-import { Check, ChevronLeft, ChevronRight, Clock, X } from "lucide-react";
-import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+	Check,
+	ChevronLeft,
+	ChevronRight,
+	Clock,
+	Loader2,
+	X,
+} from "lucide-react";
+import {
+	type PointerEvent,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { cn } from "#/lib/utils";
 import {
 	formatLedgerCurrency,
@@ -8,6 +22,11 @@ import {
 	type LedgerUpdateRequest,
 } from "./ledger.types";
 import { ReceiptPaper } from "./ReceiptPaper";
+
+const useIsomorphicLayoutEffect =
+	typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
+export type LedgerUpdateRequestAction = "approve" | "decline" | "cancel";
 
 export interface LedgerUpdateRequestCardProps {
 	/** Single friend request (backwards compatible) */
@@ -18,21 +37,35 @@ export interface LedgerUpdateRequestCardProps {
 	currency?: string;
 	/** BCP 47 locale for currency formatting */
 	locale?: string;
-	/** Disables buttons while an update is in flight */
+	/** Disables buttons while an external update is in flight */
 	isSubmitting?: boolean;
-	/** Called when the user confirms an incoming request (after accept-drop animation) */
+	/** Request id just created — focuses it at the top of the stack with a drop-in animation */
+	newlyAddedRequestId?: string | null;
+	/** Monotonic counter so creating/focusing requests replays the drop-in reliably */
+	newlyAddedRequestNonce?: number;
+	/**
+	 * Optional async submit handler run BEFORE the exit animation plays.
+	 * Shows a tactile loader on the receipt while saving, then plays the exit
+	 * animation only if it resolves `true` (avoiding false animations on error).
+	 */
+	onActionSubmit?: (
+		action: LedgerUpdateRequestAction,
+		requestId: string,
+	) => Promise<boolean>;
+	/** Called when the user confirms an incoming request (synced to end of accept-drop animation) */
 	onApprove?: (requestId: string) => void;
-	/** Called when the user turns down an incoming request (after tear & crumple animation) */
+	/** Called when the user turns down an incoming request (synced to end of crumple animation) */
 	onDecline?: (requestId: string) => void;
-	/** Called when the user cancels their outgoing request (after tear & crumple animation) */
+	/** Called when the user cancels their outgoing request (synced to end of crumple animation) */
 	onCancel?: (requestId: string) => void;
 	className?: string;
 }
 
-type ExitAction = "approve" | "decline" | "cancel";
+type ExitAction = LedgerUpdateRequestAction;
+type EntryMotion = "next" | "prev" | "drop" | "promote" | null;
 
 const SWIPE_THRESHOLD_PX = 52;
-const ACCEPT_ANIMATION_MS = 660;
+const ACCEPT_ANIMATION_MS = 680;
 const CRUMPLE_ANIMATION_MS = 1650;
 
 function getStoryHeadline(
@@ -68,9 +101,11 @@ interface ReceiptContentProps {
 	currency: string;
 	locale: string;
 	isSubmitting: boolean;
-	isAnimatingOut: boolean;
+	submittingAction: ExitAction | null;
+	exitingAction: ExitAction | null;
 	onTriggerAction?: (action: ExitAction) => void;
 	hasCancelHandler: boolean;
+	inert?: boolean;
 }
 
 function ReceiptContent({
@@ -78,12 +113,16 @@ function ReceiptContent({
 	currency,
 	locale,
 	isSubmitting,
-	isAnimatingOut,
+	submittingAction,
+	exitingAction,
 	onTriggerAction,
 	hasCancelHandler,
+	inert = false,
 }: ReceiptContentProps) {
 	const isIncoming = request.direction === "incoming";
 	const isPending = request.status === "pending";
+	const isAnimatingOut = exitingAction !== null;
+	const isBusy = isSubmitting || submittingAction !== null;
 	const formattedAmount = formatLedgerCurrency(
 		request.amount,
 		currency,
@@ -99,7 +138,7 @@ function ReceiptContent({
 				? "Turned down"
 				: "Cancelled";
 
-	const disabled = isSubmitting || isAnimatingOut;
+	const disabled = inert || isBusy || isAnimatingOut;
 
 	return (
 		<div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -127,26 +166,56 @@ function ReceiptContent({
 
 			<div className="flex shrink-0 items-center gap-2.5 sm:pl-2">
 				{isPending && isIncoming ? (
-					<>
-						<button
-							type="button"
-							disabled={disabled}
-							onClick={() => onTriggerAction?.("decline")}
-							className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 bg-[var(--paper-alt)] px-3.5 py-2 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-50"
-						>
-							<X className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
-							Not right
-						</button>
-						<button
-							type="button"
-							disabled={disabled}
-							onClick={() => onTriggerAction?.("approve")}
-							className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 bg-[var(--stamp-green)] px-3.5 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#0f1a14]"
-						>
-							<Check className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
-							{isSubmitting ? "Got it…" : "Sounds right"}
-						</button>
-					</>
+					exitingAction === "approve" ? (
+						<span className="receipt-stamp inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] text-[var(--stamp-green)]">
+							<Check className="h-3 w-3 stroke-[3]" aria-hidden="true" />
+							Stamped
+						</span>
+					) : (
+						<>
+							<button
+								type="button"
+								tabIndex={inert ? -1 : undefined}
+								disabled={disabled}
+								onClick={() => onTriggerAction?.("decline")}
+								className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 bg-[var(--paper-alt)] px-3.5 py-2 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-55"
+							>
+								{submittingAction === "decline" ? (
+									<Loader2
+										className="h-3.5 w-3.5 animate-spin"
+										aria-hidden="true"
+									/>
+								) : (
+									<X className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+								)}
+								{submittingAction === "decline" ? "Tearing up…" : "Not right"}
+							</button>
+							<button
+								type="button"
+								tabIndex={inert ? -1 : undefined}
+								disabled={disabled}
+								onClick={() => onTriggerAction?.("approve")}
+								className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 bg-[var(--stamp-green)] px-3.5 py-2 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-65 dark:text-[#0f1a14]"
+							>
+								{submittingAction === "approve" ? (
+									<Loader2
+										className="h-3.5 w-3.5 animate-spin"
+										aria-hidden="true"
+									/>
+								) : (
+									<Check
+										className="h-3.5 w-3.5 stroke-[2.5]"
+										aria-hidden="true"
+									/>
+								)}
+								{submittingAction === "approve"
+									? "Stamping…"
+									: isSubmitting
+										? "Syncing…"
+										: "Sounds right"}
+							</button>
+						</>
+					)
 				) : null}
 
 				{isPending && !isIncoming ? (
@@ -158,11 +227,18 @@ function ReceiptContent({
 						{hasCancelHandler ? (
 							<button
 								type="button"
+								tabIndex={inert ? -1 : undefined}
 								disabled={disabled}
 								onClick={() => onTriggerAction?.("cancel")}
-								className="receipt-btn cursor-pointer bg-[var(--paper)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)] disabled:opacity-50"
+								className="receipt-btn inline-flex cursor-pointer items-center gap-1.5 bg-[var(--paper)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)] disabled:cursor-not-allowed disabled:opacity-55"
 							>
-								Never mind
+								{submittingAction === "cancel" ? (
+									<Loader2
+										className="h-3 w-3 animate-spin"
+										aria-hidden="true"
+									/>
+								) : null}
+								{submittingAction === "cancel" ? "Cancelling…" : "Never mind"}
 							</button>
 						) : null}
 					</>
@@ -191,6 +267,9 @@ export function LedgerUpdateRequestCard({
 	currency = "USD",
 	locale = "en-US",
 	isSubmitting = false,
+	newlyAddedRequestId = null,
+	newlyAddedRequestNonce = 0,
+	onActionSubmit,
 	onApprove,
 	onDecline,
 	onCancel,
@@ -202,27 +281,62 @@ export function LedgerUpdateRequestCard({
 	}, [requests, request]);
 
 	const [activeIndex, setActiveIndex] = useState(0);
-	const [swipeDir, setSwipeDir] = useState<"next" | "prev" | null>(null);
-	const [swipeTick, setSwipeTick] = useState(0);
+	const [entryMotion, setEntryMotion] = useState<EntryMotion>(null);
+	const [motionTick, setMotionTick] = useState(0);
 	const [dragX, setDragX] = useState(0);
 	const [isDragging, setIsDragging] = useState(false);
+	const [submittingAction, setSubmittingAction] = useState<ExitAction | null>(
+		null,
+	);
 	const [exitingState, setExitingState] = useState<{
 		action: ExitAction;
 		request: LedgerUpdateRequest;
+		underneathRequest: LedgerUpdateRequest | null;
 	} | null>(null);
 
+	const mountedRef = useRef(true);
 	const dragStartXRef = useRef<number | null>(null);
 	const actionTimerRef = useRef<number | null>(null);
 	const exitCompletedRef = useRef(false);
+	const lastDropKeyRef = useRef<string | null>(null);
 
 	const total = stack.length;
-	const safeIndex = total > 0 ? activeIndex % total : 0;
+	const safeIndex = total > 0 ? Math.min(activeIndex, total - 1) : 0;
 	const activeRequest =
 		exitingState?.request ?? (total > 0 ? stack[safeIndex] : null);
 	const exitingAction = exitingState?.action ?? null;
+	const isLocked =
+		isSubmitting || submittingAction !== null || exitingAction !== null;
+
+	// Clamp activeIndex cleanly whenever the stack shrinks
+	useEffect(() => {
+		if (total === 0) {
+			setActiveIndex(0);
+		} else if (activeIndex >= total) {
+			setActiveIndex(total - 1);
+		}
+	}, [total, activeIndex]);
+
+	// Jump to and drop-in any newly created slip so the user sees it immediately
+	useIsomorphicLayoutEffect(() => {
+		if (!newlyAddedRequestId) {
+			lastDropKeyRef.current = null;
+			return;
+		}
+		const idx = stack.findIndex((item) => item.id === newlyAddedRequestId);
+		if (idx < 0) return;
+		const dropKey = `${newlyAddedRequestId}:${newlyAddedRequestNonce}`;
+		if (lastDropKeyRef.current === dropKey) return;
+		lastDropKeyRef.current = dropKey;
+		setActiveIndex(idx);
+		setEntryMotion("drop");
+		setMotionTick((prev) => prev + 1);
+	}, [newlyAddedRequestId, newlyAddedRequestNonce, stack]);
 
 	useEffect(() => {
+		mountedRef.current = true;
 		return () => {
+			mountedRef.current = false;
 			if (actionTimerRef.current !== null) {
 				window.clearTimeout(actionTimerRef.current);
 			}
@@ -234,11 +348,11 @@ export function LedgerUpdateRequestCard({
 	}
 
 	const cycleStack = (direction: "next" | "prev") => {
-		if (total <= 1 || exitingAction !== null) return;
-		setSwipeDir(direction);
-		setSwipeTick((prev) => prev + 1);
+		if (total <= 1 || isLocked) return;
+		setEntryMotion(direction);
+		setMotionTick((prev) => prev + 1);
 		setActiveIndex((prev) => {
-			const current = prev % total;
+			const current = Math.min(prev, total - 1);
 			return direction === "next"
 				? (current + 1) % total
 				: (current - 1 + total) % total;
@@ -246,7 +360,7 @@ export function LedgerUpdateRequestCard({
 	};
 
 	const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
-		if (total <= 1 || exitingAction !== null) return;
+		if (total <= 1 || isLocked) return;
 		const target = event.target as HTMLElement | null;
 		if (target?.closest("button, a, input")) return;
 
@@ -279,7 +393,11 @@ export function LedgerUpdateRequestCard({
 		}
 	};
 
-	const completeExit = (action: ExitAction, targetId: string) => {
+	const completeExit = (
+		action: ExitAction,
+		targetId: string,
+		hadUnderneath: boolean,
+	) => {
 		if (exitCompletedRef.current) return;
 		exitCompletedRef.current = true;
 		if (actionTimerRef.current !== null) {
@@ -287,6 +405,13 @@ export function LedgerUpdateRequestCard({
 			actionTimerRef.current = null;
 		}
 		setExitingState(null);
+		// If the underneath card already promoted into place during accept, keep it steady with zero jump
+		if (action === "approve" && hadUnderneath) {
+			setEntryMotion(null);
+		} else {
+			setEntryMotion("promote");
+			setMotionTick((prev) => prev + 1);
+		}
 		if (action === "approve") {
 			onApprove?.(targetId);
 		} else if (action === "decline") {
@@ -296,24 +421,52 @@ export function LedgerUpdateRequestCard({
 		}
 	};
 
-	const handleTriggerAction = (action: ExitAction) => {
-		if (exitingState !== null || isSubmitting) return;
+	const handleTriggerAction = async (action: ExitAction) => {
+		if (isLocked) return;
 		const targetRequest = activeRequest;
+		const remaining = stack.filter((item) => item.id !== targetRequest.id);
+		const nextUnderneath =
+			remaining.length > 0
+				? remaining[Math.min(safeIndex, remaining.length - 1)]
+				: null;
+
 		exitCompletedRef.current = false;
 
+		// Phase 1: If parent supplies an async submit handler, show a crisp loader while saving to Postgres
+		if (onActionSubmit) {
+			setSubmittingAction(action);
+			let ok = false;
+			try {
+				ok = await onActionSubmit(action, targetRequest.id);
+			} catch {
+				ok = false;
+			}
+			if (!mountedRef.current) return;
+			setSubmittingAction(null);
+			if (!ok) {
+				return;
+			}
+		}
+
+		// Phase 2: Play the confirmed exit animation, synced to the exact completion frame
 		if (prefersReducedMotion()) {
-			completeExit(action, targetRequest.id);
+			completeExit(action, targetRequest.id, Boolean(nextUnderneath));
 			return;
 		}
 
-		setExitingState({ action, request: targetRequest });
+		setEntryMotion(null);
+		setExitingState({
+			action,
+			request: targetRequest,
+			underneathRequest: nextUnderneath,
+		});
 		const fallbackDelay =
 			(action === "approve" ? ACCEPT_ANIMATION_MS : CRUMPLE_ANIMATION_MS) + 250;
 		if (actionTimerRef.current !== null) {
 			window.clearTimeout(actionTimerRef.current);
 		}
 		actionTimerRef.current = window.setTimeout(
-			() => completeExit(action, targetRequest.id),
+			() => completeExit(action, targetRequest.id, Boolean(nextUnderneath)),
 			fallbackDelay,
 		);
 	};
@@ -321,21 +474,35 @@ export function LedgerUpdateRequestCard({
 	const isTearingOut =
 		exitingAction === "decline" || exitingAction === "cancel";
 	const isAcceptingOut = exitingAction === "approve";
-	const stackDepth = total >= 3 ? 2 : total === 2 ? 1 : 0;
+	const underneathRequest = exitingState?.underneathRequest ?? null;
+	const isCollapsingLastAccept = isAcceptingOut && underneathRequest === null;
+	const remainingCount = Math.max(0, total - 1);
+	const idlePeekingDepth =
+		exitingAction !== null ? 0 : total >= 3 ? 2 : total === 2 ? 1 : 0;
+	const acceptPeekingDepth = isAcceptingOut && remainingCount >= 2 ? 1 : 0;
 
 	return (
-		<div className={cn("relative w-full", stackDepth > 0 && "pb-3", className)}>
+		<div
+			className={cn(
+				"rise-in relative w-full",
+				(idlePeekingDepth > 0 || acceptPeekingDepth > 0) && "pb-3",
+				isCollapsingLastAccept && "receipt-slot-collapse",
+				className,
+			)}
+		>
 			{/* Stack header when multiple torn receipts are piled up */}
 			{total > 1 ? (
 				<div className="mb-1.5 flex items-center justify-between px-1 text-xs text-[var(--paper-muted)]">
 					<span className="hand-note text-sm">
-						{safeIndex + 1} of {total} notes · swipe left or right
+						{submittingAction
+							? "Saving your update…"
+							: `${safeIndex + 1} of ${total} notes · swipe left or right`}
 					</span>
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
 							aria-label="Previous note"
-							disabled={exitingAction !== null}
+							disabled={isLocked}
 							onClick={() => cycleStack("prev")}
 							className="inline-flex h-6 w-6 cursor-pointer items-center justify-center border border-[var(--paper-border-strong)] bg-[var(--paper)] text-[var(--paper-ink)] hover:bg-[var(--paper-alt)] disabled:opacity-40"
 						>
@@ -344,7 +511,7 @@ export function LedgerUpdateRequestCard({
 						<button
 							type="button"
 							aria-label="Next note"
-							disabled={exitingAction !== null}
+							disabled={isLocked}
 							onClick={() => cycleStack("next")}
 							className="inline-flex h-6 w-6 cursor-pointer items-center justify-center border border-[var(--paper-border-strong)] bg-[var(--paper)] text-[var(--paper-ink)] hover:bg-[var(--paper-alt)] disabled:opacity-40"
 						>
@@ -355,18 +522,53 @@ export function LedgerUpdateRequestCard({
 			) : null}
 
 			<div className="relative w-full">
-				{/* Peeking torn receipts underneath in the stack (hidden during exit animation) */}
-				{exitingAction === null && stackDepth >= 2 ? (
+				{/* Peeking torn receipts underneath in the stack (idle state) */}
+				{idlePeekingDepth >= 2 ? (
 					<div
 						aria-hidden="true"
 						className="pointer-events-none absolute inset-x-3 top-2 bottom-0 translate-y-[7px] rotate-[1.1deg] border border-[var(--paper-border)] bg-[var(--paper-alt)] opacity-85 shadow-sm"
 					/>
 				) : null}
-				{exitingAction === null && stackDepth >= 1 ? (
+				{idlePeekingDepth >= 1 ? (
 					<div
 						aria-hidden="true"
 						className="pointer-events-none absolute inset-x-1.5 top-1 bottom-0 translate-y-[3.5px] -rotate-[0.65deg] border border-[var(--paper-border)] bg-[var(--paper)] opacity-95 shadow-sm"
 					/>
+				) : null}
+
+				{/* Real next receipt revealed right underneath while the accepted card glides down */}
+				{isAcceptingOut && underneathRequest ? (
+					<>
+						{acceptPeekingDepth >= 1 ? (
+							<div
+								aria-hidden="true"
+								className="pointer-events-none absolute inset-x-1.5 top-1 bottom-0 translate-y-[3.5px] -rotate-[0.65deg] border border-[var(--paper-border)] bg-[var(--paper-alt)] opacity-85 shadow-sm"
+							/>
+						) : null}
+						<div
+							aria-hidden="true"
+							className="receipt-underneath-promote pointer-events-none relative z-10 w-full select-none"
+						>
+							<ReceiptPaper
+								tornTop
+								tornBottom
+								enableShader={false}
+								animateEntry={false}
+								bodyClassName="px-6 py-5"
+							>
+								<ReceiptContent
+									request={underneathRequest}
+									currency={currency}
+									locale={locale}
+									isSubmitting={false}
+									submittingAction={null}
+									exitingAction={null}
+									hasCancelHandler={Boolean(onCancel)}
+									inert
+								/>
+							</ReceiptPaper>
+						</div>
+					</>
 				) : null}
 
 				{/* Dramatic crumple-to-paper-ball & toss-to-garbage animation */}
@@ -381,6 +583,7 @@ export function LedgerUpdateRequestCard({
 								tornTop
 								tornBottom
 								enableShader={false}
+								animateEntry={false}
 								bodyClassName="px-6 py-5"
 							>
 								<ReceiptContent
@@ -388,8 +591,10 @@ export function LedgerUpdateRequestCard({
 									currency={currency}
 									locale={locale}
 									isSubmitting={false}
-									isAnimatingOut
+									submittingAction={null}
+									exitingAction={exitingAction}
 									hasCancelHandler={Boolean(onCancel)}
+									inert
 								/>
 							</ReceiptPaper>
 							<svg
@@ -460,7 +665,11 @@ export function LedgerUpdateRequestCard({
 									event.target === event.currentTarget &&
 									exitingState !== null
 								) {
-									completeExit(exitingState.action, exitingState.request.id);
+									completeExit(
+										exitingState.action,
+										exitingState.request.id,
+										Boolean(exitingState.underneathRequest),
+									);
 								}
 							}}
 							className="trash-bin-catch pointer-events-none absolute right-2 -bottom-2 z-20 h-16 w-14"
@@ -515,9 +724,9 @@ export function LedgerUpdateRequestCard({
 						</div>
 					</div>
 				) : (
-					/* Active topmost torn receipt (swipeable when multiple) */
+					/* Active topmost torn receipt (swipeable when multiple; overlaid while gliding off on accept) */
 					<div
-						key={`${activeRequest.id}-${swipeTick}`}
+						key={`${activeRequest.id}-${motionTick}`}
 						onPointerDown={handlePointerDown}
 						onPointerMove={handlePointerMove}
 						onPointerUp={finishDrag}
@@ -528,7 +737,11 @@ export function LedgerUpdateRequestCard({
 								event.target === event.currentTarget &&
 								exitingState !== null
 							) {
-								completeExit(exitingState.action, exitingState.request.id);
+								completeExit(
+									exitingState.action,
+									exitingState.request.id,
+									Boolean(exitingState.underneathRequest),
+								);
 							}
 						}}
 						style={
@@ -542,33 +755,55 @@ export function LedgerUpdateRequestCard({
 								: undefined
 						}
 						className={cn(
-							"relative z-20 w-full select-none",
-							total > 1 && "cursor-grab touch-pan-y active:cursor-grabbing",
+							"z-20 w-full select-none",
+							isAcceptingOut && underneathRequest
+								? "absolute inset-x-0 top-0"
+								: "relative",
+							total > 1 &&
+								!isLocked &&
+								"cursor-grab touch-pan-y active:cursor-grabbing",
 							!isDragging &&
-								swipeDir === "next" &&
+								entryMotion === "next" &&
 								!isAcceptingOut &&
 								"receipt-swipe-next-in",
 							!isDragging &&
-								swipeDir === "prev" &&
+								entryMotion === "prev" &&
 								!isAcceptingOut &&
 								"receipt-swipe-prev-in",
+							!isDragging &&
+								entryMotion === "drop" &&
+								!isAcceptingOut &&
+								"receipt-drop-in",
+							!isDragging &&
+								entryMotion === "promote" &&
+								!isAcceptingOut &&
+								"receipt-stack-promote",
 							isAcceptingOut &&
 								"receipt-accept-to-notebook pointer-events-none",
 						)}
 					>
 						<ReceiptPaper
 							ariaLabel="Note from a friend"
+							ariaBusy={submittingAction !== null}
 							tornTop
 							tornBottom
-							bodyClassName="px-6 py-5"
+							animateEntry={false}
+							bodyClassName="relative overflow-hidden px-6 py-5"
 						>
+							{submittingAction !== null ? (
+								<div
+									aria-hidden="true"
+									className="ink-loader-bar absolute inset-x-0 top-0 h-1"
+								/>
+							) : null}
 							<ReceiptContent
 								request={activeRequest}
 								currency={currency}
 								locale={locale}
 								isSubmitting={isSubmitting}
-								isAnimatingOut={exitingAction !== null}
-								onTriggerAction={handleTriggerAction}
+								submittingAction={submittingAction}
+								exitingAction={exitingAction}
+								onTriggerAction={(action) => void handleTriggerAction(action)}
 								hasCancelHandler={Boolean(onCancel)}
 							/>
 						</ReceiptPaper>

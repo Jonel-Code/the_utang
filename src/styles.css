@@ -916,6 +916,89 @@ a {
   }
 }
 
+/* Newly created slip drops onto the top of the receipt pile */
+@keyframes receipt-drop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) rotate(-1.4deg) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+/* Underlying receipt promotes smoothly to the top after the previous card exits */
+@keyframes receipt-stack-promote {
+  0% {
+    opacity: 0.82;
+    transform: translate3d(0, 5px, 0) rotate(-0.55deg) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+/* Real next receipt waiting underneath settles cleanly upright while top receipt glides away */
+@keyframes receipt-underneath-promote {
+  0% {
+    transform: translate3d(0, 4px, 0) rotate(-0.65deg) scale(0.988);
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+}
+
+/* Collapses the update container smoothly when the last receipt glides into the notebook */
+@keyframes receipt-slot-collapse {
+  0%,
+  38% {
+    max-height: 220px;
+  }
+  100% {
+    max-height: 0px;
+  }
+}
+
+/* Tactile ink progress sweep while sending or receiving ledger actions */
+@keyframes ink-loader-sweep {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(35%);
+  }
+  100% {
+    transform: translateX(135%);
+  }
+}
+
+/* Subtle tactile stamp pop when a summary balance changes */
+@keyframes summary-amount-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Pencil cross-out sweep when a newly updated entry finishes settling */
+@keyframes pencil-cross-draw {
+  0% {
+    clip-path: inset(0 100% 0 0);
+  }
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
 /* Accepted receipt glides down into the notebook below */
 @keyframes receipt-accept-to-notebook {
   0% {
@@ -1096,6 +1179,54 @@ a {
   animation: receipt-swipe-prev-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.receipt-drop-in {
+  animation: receipt-drop-in 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.receipt-stack-promote {
+  animation: receipt-stack-promote 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.receipt-underneath-promote {
+  animation: receipt-underneath-promote 560ms cubic-bezier(0.22, 1, 0.36, 1) 100ms both;
+}
+
+.receipt-slot-collapse {
+  overflow: visible;
+  animation: receipt-slot-collapse 680ms cubic-bezier(0.32, 0, 0.2, 1) both;
+}
+
+.ink-loader-bar {
+  position: relative;
+  overflow: hidden;
+  background-color: color-mix(in oklab, var(--paper-ink) 10%, transparent);
+}
+
+.ink-loader-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 55%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--stamp-green) 45%,
+    var(--paper-ink) 80%,
+    transparent 100%
+  );
+  animation: ink-loader-sweep 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.summary-amount-pop {
+  display: inline-block;
+  transform-origin: left center;
+  animation: summary-amount-pop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pencil-cross-draw {
+  animation: pencil-cross-draw 620ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+}
+
 .receipt-accept-to-notebook {
   animation: receipt-accept-to-notebook 680ms cubic-bezier(0.32, 0, 0.67, 0) both;
 }
@@ -1141,6 +1272,13 @@ a {
   .notebook-flip-sheen-prev,
   .receipt-swipe-next-in,
   .receipt-swipe-prev-in,
+  .receipt-drop-in,
+  .receipt-stack-promote,
+  .receipt-underneath-promote,
+  .receipt-slot-collapse,
+  .ink-loader-bar::after,
+  .summary-amount-pop,
+  .pencil-cross-draw,
   .receipt-accept-to-notebook,
   .receipt-crush-in,
   .paper-ball-crumple-toss,

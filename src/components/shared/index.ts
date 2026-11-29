@@ -9,6 +9,7 @@ export {
 	type SummaryBucket,
 } from "./LedgerSummaryCard";
 export {
+	type LedgerUpdateRequestAction,
 	LedgerUpdateRequestCard,
 	type LedgerUpdateRequestCardProps,
 } from "./LedgerUpdateRequestCard";

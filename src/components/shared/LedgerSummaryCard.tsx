@@ -1,8 +1,11 @@
 import { CheckCircle2, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "#/lib/utils";
 import { formatLedgerCurrency } from "./ledger.types";
 import { ReceiptPaper } from "./ReceiptPaper";
+
+const useIsomorphicLayoutEffect =
+	typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export type SummaryBucket = "all" | "credit" | "borrow";
 
@@ -49,6 +52,34 @@ export function LedgerSummaryCard({
 		Number.isFinite(totalBorrowed) ? totalBorrowed : 0,
 	);
 	const netBalance = safeCredits - safeBorrowed;
+
+	// Track balance changes after mount so the sticky note subtly pops in sync with ledger updates
+	const prevBalancesRef = useRef({
+		credits: safeCredits,
+		borrowed: safeBorrowed,
+		net: netBalance,
+	});
+	const [popTicks, setPopTicks] = useState({ credits: 0, borrowed: 0, net: 0 });
+
+	useIsomorphicLayoutEffect(() => {
+		const prev = prevBalancesRef.current;
+		const creditsChanged = Math.abs(prev.credits - safeCredits) > 0.001;
+		const borrowedChanged = Math.abs(prev.borrowed - safeBorrowed) > 0.001;
+		const netChanged = Math.abs(prev.net - netBalance) > 0.001;
+
+		if (creditsChanged || borrowedChanged || netChanged) {
+			prevBalancesRef.current = {
+				credits: safeCredits,
+				borrowed: safeBorrowed,
+				net: netBalance,
+			};
+			setPopTicks((ticks) => ({
+				credits: creditsChanged ? ticks.credits + 1 : ticks.credits,
+				borrowed: borrowedChanged ? ticks.borrowed + 1 : ticks.borrowed,
+				net: netChanged ? ticks.net + 1 : ticks.net,
+			}));
+		}
+	}, [safeCredits, safeBorrowed, netBalance]);
 
 	const handleToggleBucket = (bucket: "credit" | "borrow") => {
 		const next: SummaryBucket = selectedBucket === bucket ? "all" : bucket;
@@ -111,7 +142,14 @@ export function LedgerSummaryCard({
 					</p>
 
 					<p className="hand-display mt-1.5 text-5xl leading-none font-bold tracking-tight text-[var(--paper-ink)] tabular-nums sm:text-6xl">
-						<span className={cn("highlighter-mark", totalHighlightClass)}>
+						<span
+							key={`net-${popTicks.net}`}
+							className={cn(
+								"highlighter-mark",
+								totalHighlightClass,
+								popTicks.net > 0 && "summary-amount-pop",
+							)}
+						>
 							{formatLedgerCurrency(Math.abs(netBalance), currency, locale, {
 								compactDecimals: true,
 							})}
@@ -146,8 +184,10 @@ export function LedgerSummaryCard({
 					</span>
 					<span className="hand-display mt-0.5 inline-block text-3xl leading-tight font-bold tracking-tight text-[var(--paper-ink)] tabular-nums">
 						<span
+							key={`credits-${popTicks.credits}`}
 							className={cn(
 								"highlighter-mark highlighter-green",
+								popTicks.credits > 0 && "summary-amount-pop",
 								selectedBucket === "credit" &&
 									"underline decoration-[var(--stamp-green)] decoration-2 underline-offset-4",
 							)}
@@ -173,8 +213,10 @@ export function LedgerSummaryCard({
 					</span>
 					<span className="hand-display mt-0.5 inline-block text-3xl leading-tight font-bold tracking-tight text-[var(--paper-ink)] tabular-nums">
 						<span
+							key={`borrowed-${popTicks.borrowed}`}
 							className={cn(
 								"highlighter-mark highlighter-peach",
+								popTicks.borrowed > 0 && "summary-amount-pop",
 								selectedBucket === "borrow" &&
 									"underline decoration-[var(--stamp-warm)] decoration-2 underline-offset-4",
 							)}

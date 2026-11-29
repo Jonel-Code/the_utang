@@ -24,6 +24,8 @@ export interface ReceiptPaperProps {
 	lightStrength?: number;
 	/** Shader animation speed multiplier */
 	motionSpeed?: number;
+	/** Play the default subtle rise-in entrance animation on mount */
+	animateEntry?: boolean;
 	/** Accessible label for the section */
 	ariaLabel?: string;
 	ariaBusy?: boolean;
@@ -56,6 +58,7 @@ export function ReceiptPaper({
 	grainStrength = 0.09,
 	lightStrength = 0.07,
 	motionSpeed = 0.6,
+	animateEntry = true,
 	ariaLabel,
 	ariaBusy,
 	className,
@@ -83,7 +86,8 @@ export function ReceiptPaper({
 			aria-label={ariaLabel}
 			aria-busy={ariaBusy}
 			className={cn(
-				"rise-in relative w-full",
+				"relative w-full",
+				animateEntry && "rise-in",
 				effectiveTornBottom && "pb-2",
 				effectiveTornTop && "pt-2",
 				className,

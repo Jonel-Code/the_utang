@@ -1,13 +1,23 @@
 import {
+	ArrowLeftRight,
+	ArrowUpRight,
 	Check,
 	ChevronDown,
 	ChevronLeft,
 	ChevronRight,
 	Circle,
+	Clock,
 	PenTool,
 	Sparkles,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+	useEffect,
+	useId,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { cn } from "#/lib/utils";
 import {
 	formatEntryDate,
@@ -20,6 +30,9 @@ import {
 	type LedgerHistoryEntry,
 } from "./ledger.types";
 import { ReceiptPaper } from "./ReceiptPaper";
+
+const useIsomorphicLayoutEffect =
+	typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 export type LedgerHistoryFilter = "all" | LedgerEntryType;
 
@@ -40,6 +53,8 @@ export interface LedgerHistoryListProps {
 	defaultExpandedId?: string | null;
 	/** Entry id that was just accepted from a receipt — plays an ink-writing animation */
 	newlyAddedEntryId?: string | null;
+	/** Monotonic counter so updating the same entry twice replays the ink-writing animation */
+	newlyAddedEntryNonce?: number;
 	/** Callback when filter tab changes */
 	onFilterChange?: (filter: LedgerHistoryFilter) => void;
 	/** Show filter tabs */
@@ -56,6 +71,8 @@ export interface LedgerHistoryListProps {
 	onSelectEntry?: (entry: LedgerHistoryEntry) => void;
 	/** Optional callback to log a partial or full payment on an open entry */
 	onRecordPayment?: (entry: LedgerHistoryEntry) => void;
+	/** Optional callback to jump directly to a pending ledger update request slip */
+	onSelectPendingRequest?: (requestId: string) => void;
 	/** Triggered when a user clicks "Show all" (only if pagination is disabled) */
 	onViewAll?: () => void;
 	className?: string;
@@ -119,6 +136,27 @@ function getEntryStorySummary(
 		entry.counterpartyName.trim().split(/\s+/)[0] || entry.counterpartyName;
 	const progress = getEntryPaymentProgress(entry);
 
+	const pendingSuffix = progress.hasPendingPayments
+		? (() => {
+				const pendingText = formatLedgerCurrency(
+					progress.pendingAmount,
+					currency,
+					locale,
+					{ compactDecimals: true },
+				);
+				const projectedText =
+					progress.projectedRemainingAmount === 0
+						? "all even once accepted"
+						: `${formatLedgerCurrency(
+								progress.projectedRemainingAmount,
+								currency,
+								locale,
+								{ compactDecimals: true },
+							)} left once accepted`;
+				return ` · ${pendingText} pending (${projectedText})`;
+			})()
+		: "";
+
 	if (progress.hasPayments) {
 		const paidText = formatLedgerCurrency(
 			progress.paidAmount,
@@ -138,13 +176,34 @@ function getEntryStorySummary(
 			locale,
 			{ compactDecimals: true },
 		);
+		const confirmedPayments = (entry.payments ?? []).filter(
+			(p) => p.status !== "pending",
+		);
+		const hasOffsets = confirmedPayments.some((p) => p.kind === "offset");
+		const hasDirectPayments = confirmedPayments.some(
+			(p) => p.kind !== "offset",
+		);
 		const payer =
 			entry.type === "borrow" ? "You paid back" : `${firstName} paid back`;
+
+		if (hasOffsets && !hasDirectPayments) {
+			if (progress.remainingAmount === 0) {
+				return `Consolidated ${totalText} across tabs · all even`;
+			}
+			return `Offset ${paidText} of ${totalText} across tabs · ${leftText} left${pendingSuffix}`;
+		}
+
+		if (hasOffsets && hasDirectPayments) {
+			if (progress.remainingAmount === 0) {
+				return `Paid & offset all ${totalText} · all even`;
+			}
+			return `Paid & offset ${paidText} of ${totalText} · ${leftText} left${pendingSuffix}`;
+		}
 
 		if (progress.remainingAmount === 0) {
 			return `${payer} all ${totalText} · all even`;
 		}
-		return `${payer} ${paidText} of ${totalText} · ${leftText} left`;
+		return `${payer} ${paidText} of ${totalText} · ${leftText} left${pendingSuffix}`;
 	}
 
 	const action =
@@ -160,6 +219,9 @@ function getEntryStorySummary(
 	if (entry.status === "settled" || entry.type === "repayment") {
 		return `${action} · all even`;
 	}
+	if (progress.hasPendingPayments) {
+		return `${action}${pendingSuffix}`;
+	}
 	return `${action} · still open`;
 }
 
@@ -172,6 +234,7 @@ export function LedgerHistoryList({
 	defaultFilter = "all",
 	defaultExpandedId = null,
 	newlyAddedEntryId = null,
+	newlyAddedEntryNonce = 0,
 	onFilterChange,
 	showFilterTabs = true,
 	pageSize,
@@ -180,6 +243,7 @@ export function LedgerHistoryList({
 	emptyTitle = "Nothing written down yet — split dinner or coffee to start.",
 	onSelectEntry,
 	onRecordPayment,
+	onSelectPendingRequest,
 	className,
 }: LedgerHistoryListProps) {
 	const [internalFilter, setInternalFilter] =
@@ -188,8 +252,13 @@ export function LedgerHistoryList({
 		defaultExpandedId,
 	);
 	const [currentPage, setCurrentPage] = useState(1);
-	const [animatingNewEntryId, setAnimatingNewEntryId] = useState<string | null>(
-		newlyAddedEntryId,
+	const [animatingHighlight, setAnimatingHighlight] = useState<{
+		id: string;
+		nonce: number;
+	} | null>(
+		newlyAddedEntryId
+			? { id: newlyAddedEntryId, nonce: newlyAddedEntryNonce }
+			: null,
 	);
 	const [flipState, setFlipState] = useState<{
 		direction: "next" | "prev";
@@ -200,10 +269,10 @@ export function LedgerHistoryList({
 	const flipCounterRef = useRef(0);
 	const flipTimerRef = useRef<number | null>(null);
 	const newEntryTimerRef = useRef<number | null>(null);
+	const lastPlayedHighlightKeyRef = useRef<string | null>(null);
 	const pencilFilterId = `pencil-grain-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
 	const activeFilter = controlledFilter ?? internalFilter;
-	const prevActiveFilterRef = useRef(activeFilter);
 	const resolvedPageSize = Math.max(1, pageSize ?? maxItems ?? 4);
 
 	const filteredEntries = useMemo(() => {
@@ -229,51 +298,69 @@ export function LedgerHistoryList({
 		}
 	};
 
+	const finishFlip = (flipId: number) => {
+		clearFlipTimer();
+		setFlipState((prev) => (prev?.id === flipId ? null : prev));
+	};
+
 	const clearNewEntryAnimation = () => {
 		if (newEntryTimerRef.current !== null) {
 			window.clearTimeout(newEntryTimerRef.current);
 			newEntryTimerRef.current = null;
 		}
-		setAnimatingNewEntryId(null);
+		setAnimatingHighlight(null);
 	};
 
-	useEffect(() => {
-		if (prevActiveFilterRef.current !== activeFilter) {
-			prevActiveFilterRef.current = activeFilter;
-			if (newEntryTimerRef.current !== null) {
-				window.clearTimeout(newEntryTimerRef.current);
-				newEntryTimerRef.current = null;
-			}
-			setAnimatingNewEntryId(null);
-		}
-	}, [activeFilter]);
-
-	useEffect(() => {
+	useIsomorphicLayoutEffect(() => {
 		if (!newlyAddedEntryId) {
-			setAnimatingNewEntryId(null);
+			lastPlayedHighlightKeyRef.current = null;
+			setAnimatingHighlight(null);
 			return;
 		}
 
-		setCurrentPage(1);
+		// Wait until the highlighted entry actually exists in the current filtered list
+		const entryIndex = filteredEntries.findIndex(
+			(entry) => entry.id === newlyAddedEntryId,
+		);
+		if (entryIndex < 0) {
+			return;
+		}
+
+		const highlightKey = `${newlyAddedEntryId}:${newlyAddedEntryNonce}`;
+		if (lastPlayedHighlightKeyRef.current === highlightKey) {
+			return;
+		}
+		lastPlayedHighlightKeyRef.current = highlightKey;
+
+		const targetPage = Math.floor(entryIndex / resolvedPageSize) + 1;
+		setCurrentPage(targetPage);
 		setFlipState(null);
 		if (flipTimerRef.current !== null) {
 			window.clearTimeout(flipTimerRef.current);
 			flipTimerRef.current = null;
 		}
-		setAnimatingNewEntryId(newlyAddedEntryId);
+
+		if (newEntryTimerRef.current !== null) {
+			window.clearTimeout(newEntryTimerRef.current);
+		}
+		setAnimatingHighlight({
+			id: newlyAddedEntryId,
+			nonce: newlyAddedEntryNonce,
+		});
 
 		const timer = window.setTimeout(() => {
-			setAnimatingNewEntryId(null);
-		}, 1450);
-		newEntryTimerRef.current = timer;
-
-		return () => {
-			window.clearTimeout(timer);
+			setAnimatingHighlight(null);
 			if (newEntryTimerRef.current === timer) {
 				newEntryTimerRef.current = null;
 			}
-		};
-	}, [newlyAddedEntryId]);
+		}, 1500);
+		newEntryTimerRef.current = timer;
+	}, [
+		newlyAddedEntryId,
+		newlyAddedEntryNonce,
+		filteredEntries,
+		resolvedPageSize,
+	]);
 
 	useEffect(() => {
 		return () => {
@@ -317,17 +404,18 @@ export function LedgerHistoryList({
 		}
 
 		flipCounterRef.current += 1;
+		const nextFlipId = flipCounterRef.current;
 		setFlipState({
 			direction,
 			fromPage: safePage,
 			toPage: clamped,
-			id: flipCounterRef.current,
+			id: nextFlipId,
 		});
 
+		// Safety fallback in case tab is backgrounded and animationend does not fire
 		flipTimerRef.current = window.setTimeout(() => {
-			setFlipState(null);
-			flipTimerRef.current = null;
-		}, 690);
+			finishFlip(nextFlipId);
+		}, 850);
 	};
 
 	const stackLayers = totalPages >= 3 ? 2 : totalPages === 2 ? 1 : 0;
@@ -487,13 +575,29 @@ export function LedgerHistoryList({
 									(progress.hasPayments && progress.remainingAmount === 0);
 								const isNewlyWritten =
 									interactive &&
-									animatingNewEntryId !== null &&
-									entry.id === animatingNewEntryId;
+									animatingHighlight !== null &&
+									entry.id === animatingHighlight.id;
+								const highlightNonce = isNewlyWritten
+									? animatingHighlight.nonce
+									: 0;
 								const avatarTone = getFriendAvatarTone(entry.counterpartyName);
 
 								return (
 									<li
-										key={entry.id}
+										key={
+											isNewlyWritten
+												? `${entry.id}-write-${highlightNonce}`
+												: entry.id
+										}
+										onAnimationEnd={
+											isNewlyWritten
+												? (event) => {
+														if (event.target === event.currentTarget) {
+															clearNewEntryAnimation();
+														}
+													}
+												: undefined
+										}
 										className={cn(
 											"relative py-1",
 											isNewlyWritten && "notebook-fresh-ink-glow",
@@ -539,7 +643,10 @@ export function LedgerHistoryList({
 																	aria-hidden="true"
 																	viewBox="0 0 400 18"
 																	preserveAspectRatio="none"
-																	className="pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-5 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--paper-ink)]"
+																	className={cn(
+																		"pointer-events-none absolute right-6 left-0 top-1/2 z-10 h-5 w-[calc(100%-1.5rem)] -translate-y-1/2 text-[var(--paper-ink)]",
+																		isNewlyWritten && "pencil-cross-draw",
+																	)}
 																>
 																	<g filter={`url(#${pencilFilterId})`}>
 																		<path
@@ -623,12 +730,31 @@ export function LedgerHistoryList({
 																<p className="mt-0.5 text-xs text-[var(--paper-muted)] tabular-nums">
 																	{progress.remainingAmount === 0
 																		? "All paid"
-																		: `of ${formatLedgerCurrency(
-																				progress.totalAmount,
-																				currency,
-																				locale,
-																				{ compactDecimals: true },
-																			)}`}
+																		: progress.hasPendingPayments
+																			? progress.projectedRemainingAmount === 0
+																				? `${formatLedgerCurrency(
+																						progress.pendingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)} pending · all even if okayed`
+																				: `${formatLedgerCurrency(
+																						progress.pendingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)} pending · ${formatLedgerCurrency(
+																						progress.projectedRemainingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)} left`
+																			: `of ${formatLedgerCurrency(
+																					progress.totalAmount,
+																					currency,
+																					locale,
+																					{ compactDecimals: true },
+																				)}`}
 																</p>
 															</>
 														) : (
@@ -650,9 +776,38 @@ export function LedgerHistoryList({
 																		{ showSign: true, compactDecimals: true },
 																	)}
 																</p>
-																<p className="mt-0.5 text-xs text-[var(--paper-muted)]">
-																	{formatEntryDate(entry.occurredAt, locale)}
-																</p>
+																{progress.hasPendingPayments && !isCleared ? (
+																	<p className="mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-semibold text-[var(--stamp-warm)] tabular-nums">
+																		<Clock
+																			className="h-3 w-3 shrink-0"
+																			aria-hidden="true"
+																		/>
+																		<span>
+																			{progress.projectedRemainingAmount === 0
+																				? `${formatLedgerCurrency(
+																						progress.pendingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)} pending → all even`
+																				: `${formatLedgerCurrency(
+																						progress.pendingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)} pending → ${formatLedgerCurrency(
+																						progress.projectedRemainingAmount,
+																						currency,
+																						locale,
+																						{ compactDecimals: true },
+																					)} left`}
+																		</span>
+																	</p>
+																) : (
+																	<p className="mt-0.5 text-xs text-[var(--paper-muted)]">
+																		{formatEntryDate(entry.occurredAt, locale)}
+																	</p>
+																)}
 															</>
 														)}
 													</div>
@@ -665,44 +820,106 @@ export function LedgerHistoryList({
 													/>
 												</div>
 											</div>
+										</button>
 
-											{isExpanded ? (
-												<div className="mt-3 ml-0 space-y-2.5 border-l-2 border-dashed border-[var(--paper-border-strong)] bg-[var(--paper-alt)]/50 px-3.5 py-2.5 text-xs text-[var(--paper-muted)] sm:ml-11">
-													<p className="hand-note text-sm font-medium text-[var(--paper-ink)]">
-														{getEntryStorySummary(entry, currency, locale)}
-													</p>
+										{isExpanded ? (
+											<div className="mx-2 mt-1 mb-2 space-y-2.5 border-l-2 border-dashed border-[var(--paper-border-strong)] bg-[var(--paper-alt)]/50 px-3.5 py-2.5 text-xs text-[var(--paper-muted)] sm:ml-11">
+												<p className="hand-note text-sm font-medium text-[var(--paper-ink)]">
+													{getEntryStorySummary(entry, currency, locale)}
+												</p>
 
-													{progress.hasPayments ? (
-														<>
-															<div
-																role="img"
-																aria-label={`${Math.round(progress.progressPercent)}% paid back`}
-																className="h-2 w-full overflow-hidden border border-[var(--paper-border-strong)] bg-[var(--paper)]"
-															>
+												{progress.hasPayments ||
+												progress.hasPendingPayments ? (
+													<>
+														<div
+															role="img"
+															aria-label={
+																progress.hasPendingPayments
+																	? `${Math.round(progress.progressPercent)}% confirmed, ${Math.round(progress.pendingProgressPercent)}% pending`
+																	: `${Math.round(progress.progressPercent)}% paid back`
+															}
+															className="flex h-2 w-full overflow-hidden border border-[var(--paper-border-strong)] bg-[var(--paper)]"
+														>
+															{progress.progressPercent > 0 ? (
 																<div
 																	className="h-full bg-[var(--stamp-green)] transition-[width] duration-300"
 																	style={{
 																		width: `${progress.progressPercent}%`,
 																	}}
 																/>
-															</div>
+															) : null}
+															{progress.pendingProgressPercent > 0 ? (
+																<div
+																	className="h-full transition-[width] duration-300"
+																	style={{
+																		width: `${progress.pendingProgressPercent}%`,
+																		backgroundImage:
+																			"repeating-linear-gradient(135deg, color-mix(in oklab, var(--stamp-warm) 62%, transparent) 0 4px, color-mix(in oklab, var(--stamp-warm) 22%, transparent) 4px 8px)",
+																	}}
+																/>
+															) : null}
+														</div>
 
-															<ul className="space-y-2 pt-0.5">
-																{entry.payments?.map((payment) => (
-																	<li
-																		key={payment.id}
-																		className="flex items-center justify-between gap-2"
-																	>
+														<ul className="space-y-1.5 pt-0.5">
+															{entry.payments?.map((payment) => {
+																const isOffset = payment.kind === "offset";
+																const isPendingPayment =
+																	payment.status === "pending";
+																const pendingRequestId =
+																	isPendingPayment && payment.sourceRequestId
+																		? payment.sourceRequestId
+																		: null;
+																const canNavigateToRequest = Boolean(
+																	interactive &&
+																		pendingRequestId &&
+																		onSelectPendingRequest,
+																);
+
+																const rowInner = (
+																	<>
 																		<span className="flex min-w-0 items-center gap-2">
-																			<span className="flex h-4 w-4 shrink-0 items-center justify-center border border-[var(--stamp-green)]/40 bg-[var(--stamp-green)]/12 text-[var(--stamp-green)]">
-																				<Check
-																					className="h-2.5 w-2.5 stroke-[2.5]"
-																					aria-hidden="true"
-																				/>
+																			<span
+																				className={cn(
+																					"flex h-4 w-4 shrink-0 items-center justify-center border",
+																					isPendingPayment
+																						? "border-dashed border-[var(--stamp-warm)]/65 bg-[var(--stamp-warm)]/10 text-[var(--stamp-warm)]"
+																						: isOffset
+																							? "border-[var(--stamp-warm)]/45 bg-[var(--stamp-warm)]/12 text-[var(--stamp-warm)]"
+																							: "border-[var(--stamp-green)]/40 bg-[var(--stamp-green)]/12 text-[var(--stamp-green)]",
+																				)}
+																			>
+																				{isPendingPayment ? (
+																					<Clock
+																						className="h-2.5 w-2.5 stroke-[2.5]"
+																						aria-hidden="true"
+																					/>
+																				) : isOffset ? (
+																					<ArrowLeftRight
+																						className="h-2.5 w-2.5 stroke-[2.5]"
+																						aria-hidden="true"
+																					/>
+																				) : (
+																					<Check
+																						className="h-2.5 w-2.5 stroke-[2.5]"
+																						aria-hidden="true"
+																					/>
+																				)}
 																			</span>
 																			<span className="truncate text-[var(--paper-ink)]">
-																				Paid{" "}
-																				<span className="font-extrabold tabular-nums">
+																				{isPendingPayment
+																					? isOffset
+																						? "Pending offset "
+																						: "Pending "
+																					: isOffset
+																						? "Offset "
+																						: "Paid "}
+																				<span
+																					className={cn(
+																						"font-extrabold tabular-nums",
+																						canNavigateToRequest &&
+																							"text-[var(--stamp-warm)] underline decoration-dashed underline-offset-2",
+																					)}
+																				>
 																					{formatLedgerCurrency(
 																						payment.amount,
 																						currency,
@@ -715,39 +932,101 @@ export function LedgerHistoryList({
 																					: ""}
 																			</span>
 																		</span>
-																		<span className="shrink-0 text-[11px] font-semibold text-[var(--paper-muted)]">
-																			{formatEntryDate(payment.paidAt, locale)}
-																		</span>
-																	</li>
-																))}
-
-																{progress.remainingAmount > 0 ? (
-																	<li className="flex items-center justify-between gap-2 pt-0.5 text-[var(--paper-muted)]">
-																		<span className="flex items-center gap-2">
-																			<Circle
-																				className="h-3.5 w-3.5 shrink-0 opacity-55"
-																				aria-hidden="true"
-																			/>
+																		<span className="flex shrink-0 items-center gap-1.5 text-[11px] font-semibold text-[var(--paper-muted)]">
+																			{isPendingPayment ? (
+																				<span className="inline-flex items-center gap-0.5 border border-dashed border-[var(--stamp-warm)]/60 bg-[var(--stamp-warm)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--stamp-warm)] uppercase transition-colors group-hover/pending:bg-[var(--stamp-warm)]/20">
+																					{canNavigateToRequest
+																						? "Review"
+																						: "Pending"}
+																					{canNavigateToRequest ? (
+																						<ArrowUpRight
+																							className="h-2.5 w-2.5 stroke-[2.5]"
+																							aria-hidden="true"
+																						/>
+																					) : null}
+																				</span>
+																			) : null}
 																			<span>
-																				<span className="font-extrabold text-[var(--paper-ink)] tabular-nums">
-																					{formatLedgerCurrency(
-																						progress.remainingAmount,
-																						currency,
-																						locale,
-																						{ compactDecimals: true },
-																					)}
-																				</span>{" "}
-																				still left
+																				{formatEntryDate(
+																					payment.paidAt,
+																					locale,
+																				)}
 																			</span>
 																		</span>
+																	</>
+																);
+
+																return (
+																	<li key={payment.id}>
+																		{canNavigateToRequest &&
+																		pendingRequestId ? (
+																			<button
+																				type="button"
+																				onClick={() =>
+																					onSelectPendingRequest?.(
+																						pendingRequestId,
+																					)
+																				}
+																				title="Jump to pending update request"
+																				className="group/pending -mx-1.5 flex w-[calc(100%+0.75rem)] cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-[var(--stamp-warm)]/10 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--stamp-warm)]"
+																			>
+																				{rowInner}
+																			</button>
+																		) : (
+																			<div
+																				className={cn(
+																					"flex items-center justify-between gap-2 py-0.5",
+																					isPendingPayment && "opacity-90",
+																				)}
+																			>
+																				{rowInner}
+																			</div>
+																		)}
 																	</li>
-																) : null}
-															</ul>
-														</>
-													) : null}
-												</div>
-											) : null}
-										</button>
+																);
+															})}
+
+															{progress.remainingAmount > 0 ? (
+																<li className="flex items-center justify-between gap-2 pt-0.5 text-[var(--paper-muted)]">
+																	<span className="flex flex-wrap items-center gap-2">
+																		<Circle
+																			className="h-3.5 w-3.5 shrink-0 opacity-55"
+																			aria-hidden="true"
+																		/>
+																		<span>
+																			<span className="font-extrabold text-[var(--paper-ink)] tabular-nums">
+																				{formatLedgerCurrency(
+																					progress.remainingAmount,
+																					currency,
+																					locale,
+																					{ compactDecimals: true },
+																				)}
+																			</span>{" "}
+																			still left
+																			{progress.hasPendingPayments ? (
+																				<span className="font-semibold text-[var(--stamp-warm)] tabular-nums">
+																					{" "}
+																					·{" "}
+																					{progress.projectedRemainingAmount ===
+																					0
+																						? "all even once accepted"
+																						: `${formatLedgerCurrency(
+																								progress.projectedRemainingAmount,
+																								currency,
+																								locale,
+																								{ compactDecimals: true },
+																							)} left once accepted`}
+																				</span>
+																			) : null}
+																		</span>
+																	</span>
+																</li>
+															) : null}
+														</ul>
+													</>
+												) : null}
+											</div>
+										) : null}
 										{isExpanded &&
 										onRecordPayment &&
 										!isCleared &&
@@ -979,6 +1258,11 @@ export function LedgerHistoryList({
 								<div
 									key={`flip-leaf-${flipState.id}`}
 									aria-hidden="true"
+									onAnimationEnd={(event) => {
+										if (event.target === event.currentTarget) {
+											finishFlip(flipState.id);
+										}
+									}}
 									className={cn(
 										"notebook-flip-root pointer-events-none absolute inset-y-0 left-0 z-30 w-[33.3334%]",
 										isNext
