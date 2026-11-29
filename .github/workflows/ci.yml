@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22"
+  PNPM_VERSION: "10"
+
+jobs:
+  lint-typecheck-unit:
+    name: Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Biome check (lint + format)
+        run: pnpm check
+
+      - name: TypeScript typecheck
+        run: pnpm typecheck
+
+      - name: Run unit tests with coverage
+        run: pnpm test:coverage
+
+      - name: Verify production build
+        run: pnpm build
+
+  integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs: [lint-typecheck-unit]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: peerborrow
+          POSTGRES_PASSWORD: peerborrow_test_password
+          POSTGRES_DB: peer_borrow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U peerborrow -d peer_borrow_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
+      DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Run integration test suite
+        run: pnpm test:integration
+
+  e2e:
+    name: Playwright E2E Suite
+    runs-on: ubuntu-latest
+    needs: [lint-typecheck-unit]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: peerborrow
+          POSTGRES_PASSWORD: peerborrow_test_password
+          POSTGRES_DB: peer_borrow_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U peerborrow -d peer_borrow_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
+      DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
+      APP_TEST_MODE: "1"
+      VITE_ENABLE_DEV_DEMO_LOGIN: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run database migrations
+        run: pnpm db:migrate
+
+      - name: Run Playwright E2E tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            .temp/playwright-report
+            .temp/playwright-results
+          retention-days: 14
