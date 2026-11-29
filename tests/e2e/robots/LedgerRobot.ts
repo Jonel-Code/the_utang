@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { gotoHydrated, reloadHydrated } from "./hydration.ts";
 
 export type SlipType = "credit" | "borrow" | "repayment";
 
@@ -33,14 +34,14 @@ export class LedgerRobot {
 	constructor(readonly page: Page) {}
 
 	async gotoApp() {
-		await this.page.goto("/app");
+		await gotoHydrated(this.page, "/app");
 		await expect(
 			this.page.getByRole("heading", { name: "With friends" }),
 		).toBeVisible();
 	}
 
 	async reloadApp() {
-		await this.page.reload();
+		await reloadHydrated(this.page);
 		await expect(
 			this.page.getByRole("heading", { name: "With friends" }),
 		).toBeVisible();

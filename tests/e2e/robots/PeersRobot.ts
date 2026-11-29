@@ -1,10 +1,11 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { gotoHydrated } from "./hydration.ts";
 
 export class PeersRobot {
 	constructor(readonly page: Page) {}
 
 	async gotoPeers() {
-		await this.page.goto("/app/peers");
+		await gotoHydrated(this.page, "/app/peers");
 		await expect(this.page).toHaveURL(/\/app\/peers/);
 		await expect(
 			this.page.getByRole("heading", { name: "Peers" }),
@@ -98,7 +99,7 @@ export class PeersRobot {
 	}
 
 	async acceptInviteAtUrl(url: string) {
-		await this.page.goto(url);
+		await gotoHydrated(this.page, url);
 		await expect(
 			this.page.getByRole("heading", { name: "You're invited" }),
 		).toBeVisible();
@@ -113,7 +114,7 @@ export class PeersRobot {
 		url: string,
 		expectedMessage: RegExp = /already been used|revoked|expired|unavailable/i,
 	) {
-		await this.page.goto(url);
+		await gotoHydrated(this.page, url);
 		await expect(
 			this.page.getByRole("heading", { name: "Invite link unavailable" }),
 		).toBeVisible();

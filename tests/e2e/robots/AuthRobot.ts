@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { gotoHydrated } from "./hydration.ts";
 
 export interface SignupFormInput {
 	name: string;
@@ -20,7 +21,7 @@ export class AuthRobot {
 		if (search?.redirect) params.set("redirect", search.redirect);
 		if (search?.invite) params.set("invite", search.invite);
 		const qs = params.toString();
-		await this.page.goto(qs ? `/login?${qs}` : "/login");
+		await gotoHydrated(this.page, qs ? `/login?${qs}` : "/login");
 		await expect(
 			this.page.getByRole("heading", { name: "Sign in to your book" }),
 		).toBeVisible();
@@ -31,7 +32,7 @@ export class AuthRobot {
 		if (search?.redirect) params.set("redirect", search.redirect);
 		if (search?.invite) params.set("invite", search.invite);
 		const qs = params.toString();
-		await this.page.goto(qs ? `/signup?${qs}` : "/signup");
+		await gotoHydrated(this.page, qs ? `/signup?${qs}` : "/signup");
 		await expect(
 			this.page.getByRole("heading", { name: "Create your account" }),
 		).toBeVisible();
@@ -96,7 +97,7 @@ export class AuthRobot {
 	}
 
 	async expectRedirectToLogin(targetPath: string) {
-		await this.page.goto(targetPath);
+		await gotoHydrated(this.page, targetPath);
 		await expect(this.page).toHaveURL(/\/login\?redirect=/);
 		await expect(
 			this.page.getByRole("heading", { name: "Sign in to your book" }),

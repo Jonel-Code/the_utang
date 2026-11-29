@@ -1,5 +1,6 @@
 import { Transaction } from "#/models/index.ts";
 import { expect, test } from "./fixtures.ts";
+import { gotoHydrated } from "./robots/hydration.ts";
 
 test.describe("Security Smoke E2E", () => {
 	test("unauthenticated visits to /app and /app/peers redirect to /login with redirect query", async ({
@@ -67,7 +68,7 @@ test.describe("Security Smoke E2E", () => {
 		});
 
 		// Alice tries to impersonate Bob via legacy ?as=<bobId>
-		await alice.page.goto(`/app?as=${bobUser.id}`);
+		await gotoHydrated(alice.page, `/app?as=${bobUser.id}`);
 		await expect(
 			alice.page.getByRole("heading", { name: "With friends" }),
 		).toBeVisible();

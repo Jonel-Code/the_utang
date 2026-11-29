@@ -1,4 +1,5 @@
 import { expect, test } from "./fixtures.ts";
+import { gotoHydrated } from "./robots/hydration.ts";
 
 test.describe("Peer Management E2E", () => {
 	test("2-context handle search + request + accept connects both users for ledger slips", async ({
@@ -74,7 +75,7 @@ test.describe("Peer Management E2E", () => {
 
 		// Unauthenticated Charlie opens /invite/$token -> signs up -> redirected back to accept
 		const charlie = await createUserContext();
-		await charlie.page.goto(inviteUrl);
+		await gotoHydrated(charlie.page, inviteUrl);
 		await expect(
 			charlie.page.getByRole("heading", { name: "You're invited" }),
 		).toBeVisible();
