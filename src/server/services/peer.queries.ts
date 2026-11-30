@@ -10,7 +10,6 @@ import type {
 	UserRecord,
 } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
-import { normalizeHandle } from "./auth.helpers.ts";
 import { consolidatePairTransactions, roundMoney } from "./consolidation.ts";
 import {
 	canonicalPair,
@@ -176,15 +175,14 @@ export async function listPeers(userId: string): Promise<PeerOverviewData> {
 
 export async function searchUsers(
 	actorId: string,
-	rawQuery: string,
+	cleanedQuery: string,
 ): Promise<PeerSearchResult[]> {
-	const cleaned = normalizeHandle(rawQuery);
-	if (cleaned.length < 2) {
+	if (cleanedQuery.length < 2) {
 		return [];
 	}
 
 	const [candidateModels, myConnections] = await Promise.all([
-		User.searchByHandlePrefix(actorId, escapeLikePattern(cleaned), 25),
+		User.searchByHandlePrefix(actorId, escapeLikePattern(cleanedQuery), 25),
 		PeerConnection.forUser(actorId).get(),
 	]);
 
@@ -215,8 +213,8 @@ export async function searchUsers(
 
 	// Rank exact handle match first, then alphabetical.
 	results.sort((a, b) => {
-		const aExact = a.handle.toLowerCase() === cleaned ? 0 : 1;
-		const bExact = b.handle.toLowerCase() === cleaned ? 0 : 1;
+		const aExact = a.handle.toLowerCase() === cleanedQuery ? 0 : 1;
+		const bExact = b.handle.toLowerCase() === cleanedQuery ? 0 : 1;
 		if (aExact !== bExact) return aExact - bExact;
 		return a.handle.localeCompare(b.handle);
 	});

@@ -1,64 +1,18 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
 import { requireAuthMiddleware } from "../middleware/auth.ts";
 import { peerService } from "../services/peer.service.ts";
-import { uuidSchema } from "./schemas.ts";
+import {
+	connectionActionRequestSchema,
+	createPeerInviteRequestSchema,
+	inviteTokenRequestSchema,
+	peerUserActionRequestSchema,
+	revokePeerInviteRequestSchema,
+	searchPeersRequestSchema,
+	sendPeerRequestSchema,
+	updatePeerNicknameRequestSchema,
+} from "../validation/peer.schemas.ts";
+import { createRequestValidator } from "../validation/validator.ts";
 import { withServiceErrorStatus } from "./withServiceErrorStatus.ts";
-
-const searchPeersSchema = z.object({
-	query: z.string().trim().max(64),
-});
-
-const sendPeerRequestSchema = z.object({
-	target: z.string().trim().min(1, "Enter a @handle or user ID.").max(120),
-});
-
-const connectionActionSchema = z.object({
-	connectionId: uuidSchema,
-});
-
-const peerUserActionSchema = z.object({
-	peerUserId: uuidSchema,
-});
-
-const updatePeerNicknameSchema = z.object({
-	peerUserId: uuidSchema,
-	nickname: z
-		.string()
-		.trim()
-		.max(80, "Nickname must be 80 characters or fewer.")
-		.nullable(),
-});
-
-const createPeerInviteSchema = z
-	.object({
-		inviteeEmail: z
-			.union([
-				z.literal(""),
-				z.string().trim().email("Enter a valid email address.").max(255),
-			])
-			.nullable()
-			.optional()
-			.transform((val) => (val && val.length > 0 ? val : null)),
-		inviteeLabel: z
-			.string()
-			.trim()
-			.max(120)
-			.nullable()
-			.optional()
-			.transform((val) => (val && val.length > 0 ? val : null)),
-		expiresInDays: z.number().int().min(1).max(30).optional(),
-	})
-	.optional()
-	.default({ inviteeEmail: null, inviteeLabel: null });
-
-const inviteTokenSchema = z.object({
-	token: z.string().trim().min(16, "Invalid invite token.").max(256),
-});
-
-const revokePeerInviteSchema = z.object({
-	inviteId: uuidSchema,
-});
 
 export const listPeersFn = createServerFn({ method: "GET" })
 	.middleware([requireAuthMiddleware])
@@ -68,7 +22,7 @@ export const listPeersFn = createServerFn({ method: "GET" })
 
 export const searchPeersFn = createServerFn({ method: "GET" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => searchPeersSchema.parse(data))
+	.validator(createRequestValidator(searchPeersRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.searchUsers(context.user.id, data.query),
@@ -77,7 +31,7 @@ export const searchPeersFn = createServerFn({ method: "GET" })
 
 export const sendPeerRequestFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => sendPeerRequestSchema.parse(data))
+	.validator(createRequestValidator(sendPeerRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.sendPeerRequest(context.user.id, data.target),
@@ -86,7 +40,7 @@ export const sendPeerRequestFn = createServerFn({ method: "POST" })
 
 export const acceptPeerRequestFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => connectionActionSchema.parse(data))
+	.validator(createRequestValidator(connectionActionRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.acceptPeerRequest(context.user.id, data.connectionId),
@@ -95,7 +49,7 @@ export const acceptPeerRequestFn = createServerFn({ method: "POST" })
 
 export const declinePeerRequestFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => connectionActionSchema.parse(data))
+	.validator(createRequestValidator(connectionActionRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.declinePeerRequest(context.user.id, data.connectionId),
@@ -104,7 +58,7 @@ export const declinePeerRequestFn = createServerFn({ method: "POST" })
 
 export const cancelPeerRequestFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => connectionActionSchema.parse(data))
+	.validator(createRequestValidator(connectionActionRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.cancelPeerRequest(context.user.id, data.connectionId),
@@ -113,7 +67,7 @@ export const cancelPeerRequestFn = createServerFn({ method: "POST" })
 
 export const removePeerFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => peerUserActionSchema.parse(data))
+	.validator(createRequestValidator(peerUserActionRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.removePeer(context.user.id, data.peerUserId),
@@ -122,7 +76,7 @@ export const removePeerFn = createServerFn({ method: "POST" })
 
 export const blockPeerFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => peerUserActionSchema.parse(data))
+	.validator(createRequestValidator(peerUserActionRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.blockPeer(context.user.id, data.peerUserId),
@@ -131,7 +85,7 @@ export const blockPeerFn = createServerFn({ method: "POST" })
 
 export const unblockPeerFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => peerUserActionSchema.parse(data))
+	.validator(createRequestValidator(peerUserActionRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.unblockPeer(context.user.id, data.peerUserId),
@@ -140,7 +94,7 @@ export const unblockPeerFn = createServerFn({ method: "POST" })
 
 export const updatePeerNicknameFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => updatePeerNicknameSchema.parse(data))
+	.validator(createRequestValidator(updatePeerNicknameRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.updatePeerNickname(
@@ -153,7 +107,7 @@ export const updatePeerNicknameFn = createServerFn({ method: "POST" })
 
 export const createPeerInviteFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => createPeerInviteSchema.parse(data))
+	.validator(createRequestValidator(createPeerInviteRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.createPeerInvite(context.user.id, data),
@@ -161,14 +115,14 @@ export const createPeerInviteFn = createServerFn({ method: "POST" })
 	);
 
 export const previewPeerInviteFn = createServerFn({ method: "GET" })
-	.validator((data: unknown) => inviteTokenSchema.parse(data))
+	.validator(createRequestValidator(inviteTokenRequestSchema))
 	.handler(({ data }) =>
 		withServiceErrorStatus(() => peerService.previewPeerInvite(data.token)),
 	);
 
 export const acceptPeerInviteFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => inviteTokenSchema.parse(data))
+	.validator(createRequestValidator(inviteTokenRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.acceptPeerInvite(context.user.id, data.token),
@@ -177,7 +131,7 @@ export const acceptPeerInviteFn = createServerFn({ method: "POST" })
 
 export const revokePeerInviteFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => revokePeerInviteSchema.parse(data))
+	.validator(createRequestValidator(revokePeerInviteRequestSchema))
 	.handler(({ data, context }) =>
 		withServiceErrorStatus(() =>
 			peerService.revokePeerInvite(context.user.id, data.inviteId),

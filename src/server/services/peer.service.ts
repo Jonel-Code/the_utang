@@ -1,3 +1,16 @@
+import { uuidSchema } from "../validation/common.schemas.ts";
+import {
+	acceptPeerInviteArgsSchema,
+	createPeerInviteArgsSchema,
+	inviteTokenSchema,
+	peerConnectionActionArgsSchema,
+	peerPairArgsSchema,
+	revokePeerInviteArgsSchema,
+	searchUsersArgsSchema,
+	sendPeerRequestArgsSchema,
+	updatePeerNicknameArgsSchema,
+} from "../validation/peer.schemas.ts";
+import { withArgsValidation, withValidation } from "../validation/validator.ts";
 import {
 	acceptPeerRequest,
 	blockPeer,
@@ -53,21 +66,45 @@ export type {
 } from "./peer.types.ts";
 
 export const peerService = {
-	listPeers,
-	searchUsers,
-	sendPeerRequest,
-	acceptPeerRequest,
-	declinePeerRequest,
-	cancelPeerRequest,
-	removePeer,
-	blockPeer,
-	unblockPeer,
-	updatePeerNickname,
-	createPeerInvite,
-	previewPeerInvite,
-	acceptPeerInvite,
-	revokePeerInvite,
-	getAcceptedPeerIds,
+	listPeers: withValidation(uuidSchema, listPeers),
+	searchUsers: withArgsValidation(searchUsersArgsSchema, searchUsers),
+	sendPeerRequest: withArgsValidation(
+		sendPeerRequestArgsSchema,
+		sendPeerRequest,
+	),
+	acceptPeerRequest: withArgsValidation(
+		peerConnectionActionArgsSchema,
+		acceptPeerRequest,
+	),
+	declinePeerRequest: withArgsValidation(
+		peerConnectionActionArgsSchema,
+		declinePeerRequest,
+	),
+	cancelPeerRequest: withArgsValidation(
+		peerConnectionActionArgsSchema,
+		cancelPeerRequest,
+	),
+	removePeer: withArgsValidation(peerPairArgsSchema, removePeer),
+	blockPeer: withArgsValidation(peerPairArgsSchema, blockPeer),
+	unblockPeer: withArgsValidation(peerPairArgsSchema, unblockPeer),
+	updatePeerNickname: withArgsValidation(
+		updatePeerNicknameArgsSchema,
+		updatePeerNickname,
+	),
+	createPeerInvite: withArgsValidation(
+		createPeerInviteArgsSchema,
+		createPeerInvite,
+	),
+	previewPeerInvite: withValidation(inviteTokenSchema, previewPeerInvite),
+	acceptPeerInvite: withArgsValidation(
+		acceptPeerInviteArgsSchema,
+		acceptPeerInvite,
+	),
+	revokePeerInvite: withArgsValidation(
+		revokePeerInviteArgsSchema,
+		revokePeerInvite,
+	),
+	getAcceptedPeerIds: withValidation(uuidSchema, getAcceptedPeerIds),
 	isBlockedBetween,
-	assertConnected,
+	assertConnected: withArgsValidation(peerPairArgsSchema, assertConnected),
 };

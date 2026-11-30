@@ -9,13 +9,36 @@ import {
 } from "../auth/crypto.ts";
 import { ServiceError } from "../errors.ts";
 import {
+	type ChangePasswordInput,
+	changePasswordArgsSchema,
+	type LoginInput,
+	loginServiceSchema,
+	logoutTokenSchema,
+	rawHandleInputSchema,
+	type SignupInput,
+	sessionTokenSchema,
+	signupServiceSchema,
+	type UpdateProfileInput,
+	updateProfileArgsSchema,
+} from "../validation/auth.schemas.ts";
+import { withArgsValidation, withValidation } from "../validation/validator.ts";
+import {
 	type AuthUser,
 	normalizeHandle,
 	toAuthUser,
 	validateHandle,
 } from "./auth.helpers.ts";
 
-export { type AuthUser, normalizeHandle, toAuthUser, validateHandle };
+export {
+	type AuthUser,
+	type ChangePasswordInput,
+	type LoginInput,
+	normalizeHandle,
+	type SignupInput,
+	toAuthUser,
+	type UpdateProfileInput,
+	validateHandle,
+};
 
 export interface AuthSessionResult {
 	user: AuthUser;
@@ -30,37 +53,9 @@ export interface SessionContext {
 	expiresAt: Date;
 }
 
-export interface SignupInput {
-	name: string;
-	handle: string;
-	email: string;
-	password: string;
-	userAgent?: string | null;
-	ipAddress?: string | null;
-}
-
-export interface LoginInput {
-	/** Email address or @handle */
-	identifier: string;
-	password: string;
-	userAgent?: string | null;
-	ipAddress?: string | null;
-}
-
-export interface UpdateProfileInput {
-	name?: string;
-	handle?: string;
-	avatarUrl?: string | null;
-}
-
-export interface ChangePasswordInput {
-	currentPassword: string;
-	newPassword: string;
-}
-
 async function createSessionForUser(
 	user: UserRecord,
-	meta?: { userAgent?: string | null; ipAddress?: string | null },
+	meta: { userAgent: string | null; ipAddress: string | null },
 ): Promise<AuthSessionResult> {
 	const sessionToken = generateSecureToken(32);
 	const tokenHash = await sha256Hex(sessionToken);
@@ -70,8 +65,8 @@ async function createSessionForUser(
 		userId: user.id,
 		tokenHash,
 		expiresAt,
-		userAgent: meta?.userAgent?.slice(0, 512) ?? null,
-		ipAddress: meta?.ipAddress?.slice(0, 64) ?? null,
+		userAgent: meta.userAgent,
+		ipAddress: meta.ipAddress,
 	});
 
 	return {
@@ -83,236 +78,198 @@ async function createSessionForUser(
 }
 
 export const authService = {
-	async checkHandleAvailability(rawHandle: string): Promise<{
-		normalized: string;
-		available: boolean;
-		reason?: string;
-	}> {
-		const { normalized, error } = validateHandle(rawHandle);
-		if (error) {
-			return { normalized, available: false, reason: error };
-		}
-		const existing = await User.findByHandle(normalized);
-		if (existing) {
-			return {
-				normalized,
-				available: false,
-				reason: `Handle "@${normalized}" is already taken.`,
-			};
-		}
-		return { normalized, available: true };
-	},
-
-	async signup(input: SignupInput): Promise<AuthSessionResult> {
-		const name = input.name.trim();
-		const email = input.email.trim().toLowerCase();
-		const { normalized: handle, error: handleError } = validateHandle(
-			input.handle,
-		);
-
-		if (name.length < 1 || name.length > 120) {
-			throw new ServiceError("VALIDATION", "Please enter your name.");
-		}
-		if (handleError) {
-			throw new ServiceError("VALIDATION", handleError);
-		}
-		if (!email || !email.includes("@")) {
-			throw new ServiceError("VALIDATION", "Please enter a valid email.");
-		}
-		if (input.password.length < 8) {
-			throw new ServiceError(
-				"VALIDATION",
-				"Password must be at least 8 characters long.",
-			);
-		}
-		if (input.password.length > 128) {
-			throw new ServiceError("VALIDATION", "Password is too long.");
-		}
-
-		const [existingEmail, existingHandle] = await Promise.all([
-			User.findByEmail(email),
-			User.findByHandle(handle),
-		]);
-
-		if (existingEmail) {
-			throw new ServiceError(
-				"CONFLICT",
-				`An account with "${email}" already exists.`,
-			);
-		}
-		if (existingHandle) {
-			throw new ServiceError(
-				"CONFLICT",
-				`Handle "@${handle}" is already taken.`,
-			);
-		}
-
-		const passwordHash = await hashPassword(input.password);
-		const created = await User.create({
-			name,
-			handle,
-			email,
-			emailVerified: false,
-			passwordHash,
-			avatarUrl: null,
-		});
-
-		return createSessionForUser(created.toJSON(), {
-			userAgent: input.userAgent,
-			ipAddress: input.ipAddress,
-		});
-	},
-
-	async login(input: LoginInput): Promise<AuthSessionResult> {
-		const rawIdentifier = input.identifier.trim();
-		if (!rawIdentifier || !input.password) {
-			throw new ServiceError(
-				"VALIDATION",
-				"Email/handle and password are required.",
-			);
-		}
-
-		const user =
-			rawIdentifier.includes("@") && !rawIdentifier.startsWith("@")
-				? await User.findByEmail(rawIdentifier.toLowerCase())
-				: await User.findByHandle(normalizeHandle(rawIdentifier));
-
-		if (!user || !user.passwordHash) {
-			throw new ServiceError(
-				"UNAUTHORIZED",
-				"Invalid email/handle or password.",
-			);
-		}
-
-		const valid = await verifyPassword(input.password, user.passwordHash);
-		if (!valid) {
-			throw new ServiceError(
-				"UNAUTHORIZED",
-				"Invalid email/handle or password.",
-			);
-		}
-
-		return createSessionForUser(user.toJSON(), {
-			userAgent: input.userAgent,
-			ipAddress: input.ipAddress,
-		});
-	},
-
-	async getSessionByToken(
-		rawToken: string | undefined,
-	): Promise<SessionContext | null> {
-		if (!rawToken || rawToken.length < 16) return null;
-		const tokenHash = await sha256Hex(rawToken);
-		const session = await Session.findByTokenHash(tokenHash);
-		if (!session) return null;
-
-		if (session.expiresAt.getTime() <= Date.now()) {
-			await session.delete().catch(() => {});
-			return null;
-		}
-
-		const user = await User.find(session.userId);
-		if (!user) {
-			await session.delete().catch(() => {});
-			return null;
-		}
-
-		return {
-			user: toAuthUser(user.toJSON()),
-			sessionId: session.id,
-			expiresAt: session.expiresAt,
-		};
-	},
-
-	async logoutByToken(rawToken: string | undefined): Promise<void> {
-		if (!rawToken) return;
-		const tokenHash = await sha256Hex(rawToken);
-		const session = await Session.findByTokenHash(tokenHash);
-		if (session) {
-			await session.delete();
-		}
-	},
-
-	async updateProfile(
-		userId: string,
-		input: UpdateProfileInput,
-	): Promise<AuthUser> {
-		const user = await User.find(userId);
-		if (!user) {
-			throw new ServiceError("NOT_FOUND", "Account not found.");
-		}
-
-		const patch: Partial<Pick<UserRecord, "name" | "handle" | "avatarUrl">> =
-			{};
-		if (input.name !== undefined) {
-			const cleanName = input.name.trim();
-			if (!cleanName) {
-				throw new ServiceError("VALIDATION", "Display name cannot be empty.");
+	checkHandleAvailability: withValidation(
+		rawHandleInputSchema,
+		async (
+			rawHandle,
+		): Promise<{
+			normalized: string;
+			available: boolean;
+			reason?: string;
+		}> => {
+			const { normalized, error } = validateHandle(rawHandle);
+			if (error) {
+				return { normalized, available: false, reason: error };
 			}
-			if (cleanName.length > 120) {
+			const existing = await User.findByHandle(normalized);
+			if (existing) {
+				return {
+					normalized,
+					available: false,
+					reason: `Handle "@${normalized}" is already taken.`,
+				};
+			}
+			return { normalized, available: true };
+		},
+	),
+
+	signup: withValidation(
+		signupServiceSchema,
+		async (input): Promise<AuthSessionResult> => {
+			const [existingEmail, existingHandle] = await Promise.all([
+				User.findByEmail(input.email),
+				User.findByHandle(input.handle),
+			]);
+
+			if (existingEmail) {
 				throw new ServiceError(
-					"VALIDATION",
-					"Display name must be 120 characters or fewer.",
+					"CONFLICT",
+					`An account with "${input.email}" already exists.`,
 				);
 			}
-			patch.name = cleanName;
-		}
-
-		if (input.handle !== undefined) {
-			const { normalized, error } = validateHandle(input.handle);
-			if (error) {
-				throw new ServiceError("VALIDATION", error);
+			if (existingHandle) {
+				throw new ServiceError(
+					"CONFLICT",
+					`Handle "@${input.handle}" is already taken.`,
+				);
 			}
-			if (normalized !== user.handle) {
-				const existing = await User.findByHandle(normalized);
+
+			const passwordHash = await hashPassword(input.password);
+			const created = await User.create({
+				name: input.name,
+				handle: input.handle,
+				email: input.email,
+				emailVerified: false,
+				passwordHash,
+				avatarUrl: null,
+			});
+
+			return createSessionForUser(created.toJSON(), {
+				userAgent: input.userAgent,
+				ipAddress: input.ipAddress,
+			});
+		},
+	),
+
+	login: withValidation(
+		loginServiceSchema,
+		async (input): Promise<AuthSessionResult> => {
+			const user =
+				input.identifier.includes("@") && !input.identifier.startsWith("@")
+					? await User.findByEmail(input.identifier.toLowerCase())
+					: await User.findByHandle(normalizeHandle(input.identifier));
+
+			if (!user || !user.passwordHash) {
+				throw new ServiceError(
+					"UNAUTHORIZED",
+					"Invalid email/handle or password.",
+				);
+			}
+
+			const valid = await verifyPassword(input.password, user.passwordHash);
+			if (!valid) {
+				throw new ServiceError(
+					"UNAUTHORIZED",
+					"Invalid email/handle or password.",
+				);
+			}
+
+			return createSessionForUser(user.toJSON(), {
+				userAgent: input.userAgent,
+				ipAddress: input.ipAddress,
+			});
+		},
+	),
+
+	getSessionByToken: withValidation(
+		sessionTokenSchema,
+		async (token): Promise<SessionContext | null> => {
+			if (!token) return null;
+			const tokenHash = await sha256Hex(token);
+			const session = await Session.findByTokenHash(tokenHash);
+			if (!session) return null;
+
+			if (session.expiresAt.getTime() <= Date.now()) {
+				await session.delete().catch(() => {});
+				return null;
+			}
+
+			const user = await User.find(session.userId);
+			if (!user) {
+				await session.delete().catch(() => {});
+				return null;
+			}
+
+			return {
+				user: toAuthUser(user.toJSON()),
+				sessionId: session.id,
+				expiresAt: session.expiresAt,
+			};
+		},
+	),
+
+	logoutByToken: withValidation(
+		logoutTokenSchema,
+		async (token): Promise<void> => {
+			if (!token) return;
+			const tokenHash = await sha256Hex(token);
+			const session = await Session.findByTokenHash(tokenHash);
+			if (session) {
+				await session.delete();
+			}
+		},
+	),
+
+	updateProfile: withArgsValidation(
+		updateProfileArgsSchema,
+		async (userId, input): Promise<AuthUser> => {
+			const user = await User.find(userId);
+			if (!user) {
+				throw new ServiceError("NOT_FOUND", "Account not found.");
+			}
+
+			const patch: Partial<Pick<UserRecord, "name" | "handle" | "avatarUrl">> =
+				{};
+			if (input.name !== undefined) {
+				patch.name = input.name;
+			}
+
+			if (input.handle !== undefined && input.handle !== user.handle) {
+				const existing = await User.findByHandle(input.handle);
 				if (existing && existing.id !== user.id) {
 					throw new ServiceError(
 						"CONFLICT",
-						`Handle "@${normalized}" is already taken.`,
+						`Handle "@${input.handle}" is already taken.`,
 					);
 				}
-				patch.handle = normalized;
+				patch.handle = input.handle;
 			}
-		}
 
-		if (input.avatarUrl !== undefined) {
-			patch.avatarUrl = input.avatarUrl ? input.avatarUrl.trim() : null;
-		}
+			if (input.avatarUrl !== undefined) {
+				patch.avatarUrl = input.avatarUrl;
+			}
 
-		const updated =
-			Object.keys(patch).length > 0 ? await user.update(patch) : user;
-		return toAuthUser(updated.toJSON());
-	},
+			const updated =
+				Object.keys(patch).length > 0 ? await user.update(patch) : user;
+			return toAuthUser(updated.toJSON());
+		},
+	),
 
-	async changePassword(
-		userId: string,
-		currentSessionId: string,
-		input: ChangePasswordInput,
-	): Promise<void> {
-		const user = await User.find(userId);
-		if (!user) {
-			throw new ServiceError("NOT_FOUND", "Account not found.");
-		}
-		if (input.newPassword.length < 8 || input.newPassword.length > 128) {
-			throw new ServiceError(
-				"VALIDATION",
-				"New password must be 8-128 characters.",
-			);
-		}
-		if (user.passwordHash) {
-			const ok = await verifyPassword(input.currentPassword, user.passwordHash);
-			if (!ok) {
-				throw new ServiceError(
-					"UNAUTHORIZED",
-					"Current password is incorrect.",
+	changePassword: withArgsValidation(
+		changePasswordArgsSchema,
+		async (userId, currentSessionId, input): Promise<void> => {
+			const user = await User.find(userId);
+			if (!user) {
+				throw new ServiceError("NOT_FOUND", "Account not found.");
+			}
+			if (user.passwordHash) {
+				const ok = await verifyPassword(
+					input.currentPassword,
+					user.passwordHash,
 				);
+				if (!ok) {
+					throw new ServiceError(
+						"UNAUTHORIZED",
+						"Current password is incorrect.",
+					);
+				}
 			}
-		}
 
-		const nextHash = await hashPassword(input.newPassword);
-		await user.update({ passwordHash: nextHash });
+			const nextHash = await hashPassword(input.newPassword);
+			await user.update({ passwordHash: nextHash });
 
-		// Revoke all other active sessions in one SQL DELETE.
-		await Session.revokeOthersForUser(userId, currentSessionId);
-	},
+			// Revoke all other active sessions in one SQL DELETE.
+			await Session.revokeOthersForUser(userId, currentSessionId);
+		},
+	),
 };

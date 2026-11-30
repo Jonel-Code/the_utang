@@ -2,6 +2,7 @@ import { PeerConnection, PeerInvite, User } from "#/models/index.ts";
 import type { PeerInviteRecord } from "#/orm/index.ts";
 import { generateSecureToken, sha256Hex } from "../auth/crypto.ts";
 import { ServiceError } from "../errors.ts";
+import type { ValidatedCreatePeerInviteInput } from "../validation/peer.schemas.ts";
 import {
 	assertInviteAcceptable,
 	canonicalPair,
@@ -10,15 +11,10 @@ import {
 import type {
 	AcceptPeerInviteResult,
 	CreatedPeerInviteResult,
-	CreatePeerInviteInput,
 	PeerInviteItem,
 	PeerInvitePreview,
 } from "./peer.types.ts";
 import { toIso, toUserSummary } from "./shared.ts";
-
-const DEFAULT_INVITE_EXPIRY_DAYS = 7;
-const MAX_INVITE_EXPIRY_DAYS = 30;
-const MIN_INVITE_TOKEN_LENGTH = 16;
 
 export function toInviteItem(
 	invite: PeerInviteRecord,
@@ -42,12 +38,7 @@ export function toInviteItem(
 }
 
 async function findInviteByRawToken(rawToken: string): Promise<PeerInvite> {
-	const trimmed = rawToken.trim();
-	if (trimmed.length < MIN_INVITE_TOKEN_LENGTH) {
-		throw new ServiceError("NOT_FOUND", "Invite link not found.");
-	}
-
-	const tokenHash = await sha256Hex(trimmed);
+	const tokenHash = await sha256Hex(rawToken);
 	const invite = await PeerInvite.findByTokenHash(tokenHash);
 	if (!invite) {
 		throw new ServiceError("NOT_FOUND", "Invite link not found.");
@@ -57,36 +48,19 @@ async function findInviteByRawToken(rawToken: string): Promise<PeerInvite> {
 
 export async function createPeerInvite(
 	actorId: string,
-	input: CreatePeerInviteInput = {},
+	input: ValidatedCreatePeerInviteInput,
 ): Promise<CreatedPeerInviteResult> {
-	const days = input.expiresInDays ?? DEFAULT_INVITE_EXPIRY_DAYS;
-	if (!Number.isInteger(days) || days < 1 || days > MAX_INVITE_EXPIRY_DAYS) {
-		throw new ServiceError(
-			"VALIDATION",
-			`Invite expiration must be between 1 and ${MAX_INVITE_EXPIRY_DAYS} days.`,
-		);
-	}
-
-	const inviteeEmail = input.inviteeEmail
-		? input.inviteeEmail.trim().toLowerCase()
-		: null;
-	if (inviteeEmail && !inviteeEmail.includes("@")) {
-		throw new ServiceError("VALIDATION", "Enter a valid invitee email.");
-	}
-
-	const inviteeLabel = input.inviteeLabel
-		? input.inviteeLabel.trim().slice(0, 120) || null
-		: null;
-
 	const token = generateSecureToken(32);
 	const tokenHash = await sha256Hex(token);
-	const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+	const expiresAt = new Date(
+		Date.now() + input.expiresInDays * 24 * 60 * 60 * 1000,
+	);
 
 	const created = await PeerInvite.create({
 		inviterId: actorId,
 		tokenHash,
-		inviteeEmail,
-		inviteeLabel,
+		inviteeEmail: input.inviteeEmail,
+		inviteeLabel: input.inviteeLabel,
 		status: "pending",
 		expiresAt,
 	});

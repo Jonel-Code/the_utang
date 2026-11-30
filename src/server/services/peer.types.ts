@@ -1,6 +1,9 @@
 import type { PeerConnectionRecord, PeerInviteStatus } from "#/orm/index.ts";
+import type { CreatePeerInviteInput } from "../validation/peer.schemas.ts";
 import type { PeerSearchRelationship } from "./peer.helpers.ts";
 import type { UserSummary } from "./shared.ts";
+
+export type { CreatePeerInviteInput };
 
 export type PeerUserProfile = UserSummary;
 
@@ -63,12 +66,6 @@ export interface SendPeerRequestResult {
 	connection: PeerConnectionRecord;
 	autoAccepted: boolean;
 	peer: PeerUserProfile;
-}
-
-export interface CreatePeerInviteInput {
-	inviteeEmail?: string | null;
-	inviteeLabel?: string | null;
-	expiresInDays?: number;
 }
 
 export interface CreatedPeerInviteResult {

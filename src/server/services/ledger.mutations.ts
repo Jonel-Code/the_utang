@@ -1,13 +1,13 @@
 import { Contract, Transaction, User } from "#/models/index.ts";
 import type { TransactionRecord } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
+import type {
+	ValidatedCreateLedgerRequestInput,
+	ValidatedRecordPartialPaymentInput,
+} from "../validation/ledger.schemas.ts";
 import { roundMoney } from "./consolidation.ts";
 import { getLedgerOverview } from "./ledger.overview.ts";
-import type {
-	CreateLedgerRequestInput,
-	LedgerOverviewData,
-	RecordPartialPaymentInput,
-} from "./ledger.types.ts";
+import type { LedgerOverviewData } from "./ledger.types.ts";
 import { assertConnected, isBlockedBetween } from "./peer.queries.ts";
 import {
 	cancelDraftContractIfNeeded,
@@ -115,30 +115,8 @@ function resolveApprovalFeedback(
 }
 
 export async function createLedgerRequest(
-	input: CreateLedgerRequestInput,
+	input: ValidatedCreateLedgerRequestInput,
 ): Promise<{ transaction: TransactionRecord; overview: LedgerOverviewData }> {
-	const amount = toMoney(input.amount);
-	const note = input.note.trim();
-
-	if (!input.fromUserId || !input.toUserId) {
-		throw new ServiceError("VALIDATION", "Both users are required.");
-	}
-	if (input.fromUserId === input.toUserId) {
-		throw new ServiceError(
-			"VALIDATION",
-			"You cannot create a ledger entry with yourself.",
-		);
-	}
-	if (!Number.isFinite(amount) || amount <= 0) {
-		throw new ServiceError("VALIDATION", "Amount must be greater than zero.");
-	}
-	if (!note) {
-		throw new ServiceError(
-			"VALIDATION",
-			"Add a short note so you both remember what this was for.",
-		);
-	}
-
 	const [fromUser, toUser] = await Promise.all([
 		User.find(input.fromUserId),
 		User.find(input.toUserId),
@@ -150,7 +128,7 @@ export async function createLedgerRequest(
 	// Enforce explicit peer graph: only accepted (non-blocked) peers can create new slips.
 	await assertConnected(input.fromUserId, input.toUserId);
 
-	let contractId: string | null = input.contractId ?? null;
+	let contractId: string | null = input.contractId;
 
 	if ((input.type === "credit" || input.type === "borrow") && !contractId) {
 		const { lenderId, borrowerId } = getLenderAndBorrower({
@@ -161,8 +139,8 @@ export async function createLedgerRequest(
 		const contract = await Contract.create({
 			lenderId,
 			borrowerId,
-			title: note.slice(0, 255),
-			principalAmount: amount,
+			title: input.note,
+			principalAmount: input.amount,
 			currency: "USD",
 			status: "draft",
 		});
@@ -174,9 +152,9 @@ export async function createLedgerRequest(
 		fromUserId: input.fromUserId,
 		toUserId: input.toUserId,
 		type: input.type,
-		amount,
+		amount: input.amount,
 		currency: "USD",
-		note,
+		note: input.note,
 		status: "pending",
 		occurredAt: new Date(),
 	});
@@ -287,21 +265,13 @@ export async function cancelLedgerRequest(
 }
 
 export async function recordPartialPayment(
-	input: RecordPartialPaymentInput,
+	input: ValidatedRecordPartialPaymentInput,
 ): Promise<{
 	transaction: TransactionRecord;
 	mode: "settled" | "pending_confirmation";
 	highlightEntryId: string;
 	overview: LedgerOverviewData;
 }> {
-	const amount = toMoney(input.amount);
-	if (!Number.isFinite(amount) || amount <= 0) {
-		throw new ServiceError(
-			"VALIDATION",
-			"Payment amount must be greater than zero.",
-		);
-	}
-
 	const parentTx = await Transaction.find(input.transactionId);
 	if (!parentTx) {
 		throw new ServiceError("NOT_FOUND", "Original ledger entry not found.");
@@ -361,9 +331,9 @@ export async function recordPartialPayment(
 		fromUserId: borrowerId,
 		toUserId: lenderId,
 		type: "repayment",
-		amount,
+		amount: input.amount,
 		currency: parentTx.currency,
-		note: input.note?.trim() || "Partial payment",
+		note: input.note,
 		status: actorIsLender ? "settled" : "pending",
 		occurredAt: new Date(),
 	});

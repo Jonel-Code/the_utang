@@ -14,17 +14,12 @@ const UUID_REGEX =
 	/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function resolveTargetUser(targetHandleOrId: string): Promise<User> {
-	const trimmed = targetHandleOrId.trim();
-	if (!trimmed) {
-		throw new ServiceError("VALIDATION", "Enter a @handle or user ID.");
-	}
-
-	if (UUID_REGEX.test(trimmed)) {
-		const byId = await User.find(trimmed);
+	if (UUID_REGEX.test(targetHandleOrId)) {
+		const byId = await User.find(targetHandleOrId);
 		if (byId) return byId;
 	}
 
-	const normalized = normalizeHandle(trimmed);
+	const normalized = normalizeHandle(targetHandleOrId);
 	if (normalized) {
 		const byHandle = await User.findByHandle(normalized);
 		if (byHandle) return byHandle;
@@ -290,23 +285,14 @@ export async function updatePeerNickname(
 		);
 	}
 
-	const trimmed = nickname ? nickname.trim() : "";
-	if (trimmed.length > 80) {
-		throw new ServiceError(
-			"VALIDATION",
-			"Nickname must be 80 characters or fewer.",
-		);
-	}
-	const normalized = trimmed.length > 0 ? trimmed : null;
-
 	const updated =
 		conn.userLowId === actorId
-			? await conn.update({ nicknameByLow: normalized })
-			: await conn.update({ nicknameByHigh: normalized });
+			? await conn.update({ nicknameByLow: nickname })
+			: await conn.update({ nicknameByHigh: nickname });
 
 	return {
 		connectionId: updated.id,
 		peerUserId,
-		nickname: normalized,
+		nickname,
 	};
 }

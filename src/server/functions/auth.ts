@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader, getRequestIP } from "@tanstack/react-start/server";
-import { z } from "zod";
 import {
 	clearSessionCookie,
 	getSessionCookie,
@@ -11,39 +10,15 @@ import {
 	requireAuthMiddleware,
 } from "../middleware/auth.ts";
 import { type AuthUser, authService } from "../services/auth.service.ts";
+import {
+	changePasswordRequestSchema,
+	handleCheckRequestSchema,
+	loginRequestSchema,
+	signupRequestSchema,
+	updateProfileRequestSchema,
+} from "../validation/auth.schemas.ts";
+import { createRequestValidator } from "../validation/validator.ts";
 import { withServiceErrorStatus } from "./withServiceErrorStatus.ts";
-
-const signupSchema = z.object({
-	name: z.string().trim().min(1, "Name is required.").max(120),
-	handle: z.string().trim().min(2, "Handle is required.").max(64),
-	email: z.string().trim().email("Enter a valid email address.").max(255),
-	password: z
-		.string()
-		.min(8, "Password must be at least 8 characters.")
-		.max(128),
-});
-
-const loginSchema = z.object({
-	identifier: z.string().trim().min(1, "Email or handle is required.").max(255),
-	password: z.string().min(1, "Password is required.").max(128),
-});
-
-// Intentionally accepts raw/empty strings so `authService.checkHandleAvailability`
-// can return structured `{ available, reason }` feedback during typing.
-const handleCheckSchema = z.object({
-	handle: z.string().max(64),
-});
-
-const updateProfileSchema = z.object({
-	name: z.string().trim().min(1).max(120).optional(),
-	handle: z.string().trim().min(2).max(64).optional(),
-	avatarUrl: z.string().url().max(500).nullable().optional(),
-});
-
-const changePasswordSchema = z.object({
-	currentPassword: z.string().min(1).max(128),
-	newPassword: z.string().min(8).max(128),
-});
 
 export const getSessionFn = createServerFn({ method: "GET" })
 	.middleware([optionalAuthMiddleware])
@@ -52,7 +27,7 @@ export const getSessionFn = createServerFn({ method: "GET" })
 	}));
 
 export const signupFn = createServerFn({ method: "POST" })
-	.validator((data: unknown) => signupSchema.parse(data))
+	.validator(createRequestValidator(signupRequestSchema))
 	.handler(
 		({ data }): Promise<{ user: AuthUser }> =>
 			withServiceErrorStatus(async () => {
@@ -67,7 +42,7 @@ export const signupFn = createServerFn({ method: "POST" })
 	);
 
 export const loginFn = createServerFn({ method: "POST" })
-	.validator((data: unknown) => loginSchema.parse(data))
+	.validator(createRequestValidator(loginRequestSchema))
 	.handler(
 		({ data }): Promise<{ user: AuthUser }> =>
 			withServiceErrorStatus(async () => {
@@ -93,7 +68,7 @@ export const logoutFn = createServerFn({ method: "POST" }).handler(
 );
 
 export const checkHandleAvailabilityFn = createServerFn({ method: "GET" })
-	.validator((data: unknown) => handleCheckSchema.parse(data))
+	.validator(createRequestValidator(handleCheckRequestSchema))
 	.handler(({ data }) =>
 		withServiceErrorStatus(() =>
 			authService.checkHandleAvailability(data.handle),
@@ -102,7 +77,7 @@ export const checkHandleAvailabilityFn = createServerFn({ method: "GET" })
 
 export const updateProfileFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => updateProfileSchema.parse(data))
+	.validator(createRequestValidator(updateProfileRequestSchema))
 	.handler(
 		({ data, context }): Promise<{ user: AuthUser }> =>
 			withServiceErrorStatus(async () => {
@@ -113,7 +88,7 @@ export const updateProfileFn = createServerFn({ method: "POST" })
 
 export const changePasswordFn = createServerFn({ method: "POST" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => changePasswordSchema.parse(data))
+	.validator(createRequestValidator(changePasswordRequestSchema))
 	.handler(
 		({ data, context }): Promise<{ ok: true }> =>
 			withServiceErrorStatus(async () => {

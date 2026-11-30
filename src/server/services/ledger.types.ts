@@ -1,10 +1,15 @@
 import type {
-	LedgerEntryType,
 	LedgerHistoryEntry,
 	LedgerUpdateRequest,
 } from "#/domain/ledger.types.ts";
+import type {
+	CreateLedgerRequestInput,
+	RecordPartialPaymentInput,
+} from "../validation/ledger.schemas.ts";
 import type { ConsolidatedLoanSummary } from "./consolidation.ts";
 import type { UserSummary } from "./shared.ts";
+
+export type { CreateLedgerRequestInput, RecordPartialPaymentInput };
 
 export type LedgerUserSummary = UserSummary;
 
@@ -22,20 +27,4 @@ export interface LedgerOverviewData {
 	pendingRequests: LedgerUpdateRequest[];
 	history: LedgerHistoryEntry[];
 	openLoans: OpenLoanItem[];
-}
-
-export interface CreateLedgerRequestInput {
-	fromUserId: string;
-	toUserId: string;
-	type: LedgerEntryType;
-	amount: number;
-	note: string;
-	contractId?: string | null;
-}
-
-export interface RecordPartialPaymentInput {
-	transactionId: string;
-	actorUserId: string;
-	amount: number;
-	note?: string;
 }
