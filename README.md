@@ -59,6 +59,22 @@ pnpm test         # unit tests
 
 After changing `src/orm/schema.ts`, run `pnpm db:generate` to write a new migration, then `pnpm db:migrate`.
 
+## Frontend-only demo build
+
+`pnpm build:demo` makes a static bundle in `dist-demo/` with no backend: no
+Cloudflare worker, no database, no environment variables. It runs entirely on
+the in-browser "Try it out" sandbox.
+
+```sh
+pnpm build:demo     # writes dist-demo/
+pnpm preview:demo   # serves it at http://localhost:4173/
+```
+
+In this build the landing page only offers "Try it out", and `/login`,
+`/signup`, `/app/*` and `/invite/*` redirect into `/try`. Upload `dist-demo/`
+to any static host at the site root. It includes `404.html` and `_redirects`
+so deep links fall back to the single-page shell.
+
 ## Server setup (Cloudflare Workers)
 
 1. **Database.** Create a production Neon database and apply the migrations to it:
