@@ -1,4 +1,20 @@
-Welcome to your new TanStack Start app!
+# Peer Borrow
+
+A shared ledger for money between friends: who lent what, who paid it back, and what is still owed, kept on paper-styled notes that both sides agree on.
+
+![The Peer Borrow ledger on a busy day: a balance note, a repayment waiting to be confirmed, the Yellow Pages friends strip and the recent entries list](docs/screenshots/01-ledger-busy-day.png)
+
+## What it does
+
+- **Balance at a glance.** A sticky note shows what your friends owe you, with the totals lent out and borrowed, and you can swipe through further notes.
+- **Entries both sides confirm.** When a friend records a repayment, you get a slip to mark "Sounds right" or "Not right" before it counts.
+- **Partial repayments.** Each entry tracks how much is left, including amounts still pending confirmation.
+- **Yellow Pages for friends.** Connect peers by invite link, browse them A to Z and open each one's calling card.
+- **Recent activity.** A paged list of entries, filterable by lent, borrowed and paid back.
+- **Try it without an account.** `/try` runs the whole app against an in-browser mock backend, with no sign-up.
+- **Sign-in.** Email accounts, plus Google OAuth behind a feature flag.
+- **Light and dark themes**, and English and German translations.
+
 
 # Getting Started
 
