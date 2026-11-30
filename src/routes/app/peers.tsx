@@ -134,7 +134,6 @@ function PeersDirectoryScreen() {
 				{overview.incomingRequests.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="sticky"
-						enableShader={false}
 						animateEntry={false}
 						ariaLabel="Incoming requests"
 						bodyClassName="px-6 py-5"
@@ -210,8 +209,7 @@ function PeersDirectoryScreen() {
 				{/* Connected peers */}
 				<ReceiptPaper
 					paperStyle="receipt"
-					tornBottom={false}
-					enableShader={false}
+					tornBottom
 					animateEntry={false}
 					ariaLabel="Connected peers"
 					bodyClassName="px-6 py-5"
@@ -394,7 +392,6 @@ function PeersDirectoryScreen() {
 				{overview.outgoingRequests.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="notebook"
-						enableShader={false}
 						animateEntry={false}
 						ariaLabel="Outgoing requests"
 						bodyClassName="px-6 py-5"
@@ -449,7 +446,6 @@ function PeersDirectoryScreen() {
 				{activeInvites.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="notebook"
-						enableShader={false}
 						animateEntry={false}
 						ariaLabel="Active invite links"
 						bodyClassName="px-6 py-5"
@@ -504,7 +500,6 @@ function PeersDirectoryScreen() {
 				{overview.blocked.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="notebook"
-						enableShader={false}
 						animateEntry={false}
 						ariaLabel="Blocked peers"
 						bodyClassName="px-6 py-5"

@@ -1,6 +1,10 @@
 import { type ReactNode, useCallback, useId, useMemo, useState } from "react";
 import { cn } from "#/lib/utils";
-import { PaperShaderCanvas, type PaperStyle } from "./PaperShaderCanvas";
+import {
+	PaperShaderCanvas,
+	type PaperShaderReadyMode,
+	type PaperStyle,
+} from "./PaperShaderCanvas";
 
 export interface ReceiptPaperProps {
 	children: ReactNode;
@@ -65,16 +69,23 @@ export function ReceiptPaper({
 	bodyClassName,
 }: ReceiptPaperProps) {
 	const reactId = useId();
-	const [shaderReady, setShaderReady] = useState(false);
-	const handleShaderReady = useCallback(() => {
-		setShaderReady(true);
+	const [shaderMode, setShaderMode] = useState<
+		"pending" | PaperShaderReadyMode
+	>(enableShader ? "pending" : "fallback");
+
+	const handleShaderReady = useCallback((mode: PaperShaderReadyMode) => {
+		setShaderMode(mode);
 	}, []);
+
 	const resolvedSeed = useMemo(
 		() => tearSeed ?? hashIdToSeed(reactId),
 		[tearSeed, reactId],
 	);
 
-	const showCssPaper = !enableShader || !shaderReady;
+	// Keep the entire sheet hidden (preserving layout metrics) until the paper shader
+	// has painted its first frame so text/UI never appears floating without its paper.
+	const isPaperReady = !enableShader || shaderMode !== "pending";
+	const useCssPaper = !enableShader || shaderMode === "fallback";
 
 	const effectiveTornBottom = paperStyle === "receipt" ? tornBottom : false;
 	const effectiveTornTop = paperStyle === "receipt" ? tornTop : false;
@@ -93,7 +104,8 @@ export function ReceiptPaper({
 			aria-busy={ariaBusy}
 			className={cn(
 				"relative w-full",
-				animateEntry && "rise-in",
+				!isPaperReady && "pointer-events-none opacity-0",
+				isPaperReady && animateEntry && "rise-in",
 				effectiveTornBottom && "pb-2",
 				effectiveTornTop && "pt-2",
 				className,
@@ -102,9 +114,9 @@ export function ReceiptPaper({
 			<div
 				className={cn(
 					"relative w-full",
-					showCssPaper && "receipt-sheet",
-					showCssPaper && paperStyle === "sticky" && "sticky-sheet",
-					showCssPaper && paperStyle === "notebook" && "notebook-sheet",
+					useCssPaper && "receipt-sheet",
+					useCssPaper && paperStyle === "sticky" && "sticky-sheet",
+					useCssPaper && paperStyle === "notebook" && "notebook-sheet",
 				)}
 			>
 				{enableShader ? (

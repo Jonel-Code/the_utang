@@ -153,7 +153,6 @@ export function ConnectPeerDialog({
 			<div className="modal-pop w-full max-w-md">
 				<ReceiptPaper
 					paperStyle="sticky"
-					enableShader={false}
 					animateEntry={false}
 					ariaLabel="Connect a peer"
 					ariaBusy={isBusy || isSearching}

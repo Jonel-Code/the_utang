@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import * as THREE from "three";
 import { cn } from "#/lib/utils";
 import {
@@ -6,7 +6,11 @@ import {
 	PAPER_VERTEX_SHADER,
 } from "./shaders/paperShader";
 
+const useIsomorphicLayoutEffect =
+	typeof window !== "undefined" ? useLayoutEffect : useEffect;
+
 export type PaperStyle = "receipt" | "sticky" | "notebook";
+export type PaperShaderReadyMode = "webgl" | "fallback";
 
 export interface PaperShaderCanvasProps {
 	/** Visual paper type: torn receipt, Post-it sticky note, or ruled notebook page */
@@ -29,55 +33,9 @@ export interface PaperShaderCanvasProps {
 	motionSpeed?: number;
 	/** Canvas bleed padding [left, bottom, right, top] in CSS px for shadow & tear */
 	padding?: [number, number, number, number];
-	/** Invoked after the WebGL canvas has rendered its first frame */
-	onReady?: () => void;
+	/** Invoked synchronously once the first paper frame is drawn (or on WebGL fallback) */
+	onReady?: (mode: PaperShaderReadyMode) => void;
 	className?: string;
-}
-
-/**
- * Staggers WebGL context creation & GLSL shader compilation across animation
- * frames (max 1 init per frame, after the route transition paints) so mounting
- * multiple `ReceiptPaper` cards on a page never freezes the UI thread.
- */
-const pendingWebGlInits: Array<() => void> = [];
-let webGlFlushScheduled = false;
-
-function scheduleWebGlInit(task: () => void): () => void {
-	let cancelled = false;
-	const wrapped = () => {
-		if (!cancelled) {
-			task();
-		}
-	};
-	pendingWebGlInits.push(wrapped);
-
-	const pump = () => {
-		const next = pendingWebGlInits.shift();
-		if (next) {
-			next();
-		}
-		if (pendingWebGlInits.length > 0) {
-			window.requestAnimationFrame(pump);
-		} else {
-			webGlFlushScheduled = false;
-		}
-	};
-
-	if (!webGlFlushScheduled && typeof window !== "undefined") {
-		webGlFlushScheduled = true;
-		// Let the 180ms page transition finish at locked 60fps before compiling shaders
-		window.setTimeout(() => {
-			window.requestAnimationFrame(pump);
-		}, 200);
-	}
-
-	return () => {
-		cancelled = true;
-		const idx = pendingWebGlInits.indexOf(wrapped);
-		if (idx !== -1) {
-			pendingWebGlInits.splice(idx, 1);
-		}
-	};
 }
 
 interface PaperPalette {
@@ -167,6 +125,34 @@ const DARK_PALETTES: Record<PaperStyle, PaperPalette> = {
 	},
 };
 
+interface PaperCardParams {
+	paperStyle: PaperStyle;
+	tornBottom: boolean;
+	tornTop: boolean;
+	ticketNotches: boolean;
+	tearRoughness: number;
+	tearSeed: number;
+	grainStrength: number;
+	lightStrength: number;
+	motionSpeed: number;
+	padding: [number, number, number, number];
+}
+
+interface PaperCardInstance {
+	canvas: HTMLCanvasElement;
+	ctx: CanvasRenderingContext2D;
+	cssWidth: number;
+	cssHeight: number;
+	pxWidth: number;
+	pxHeight: number;
+	time: number;
+	mouse: THREE.Vector2;
+	targetMouse: THREE.Vector2;
+	rippleOrigin: THREE.Vector2;
+	rippleTime: number;
+	params: PaperCardParams;
+}
+
 function paperStyleToIndex(style: PaperStyle): number {
 	if (style === "sticky") return 1;
 	if (style === "notebook") return 2;
@@ -182,36 +168,20 @@ function getPalette(style: PaperStyle, isDark: boolean): PaperPalette {
 	return isDark ? DARK_PALETTES[style] : LIGHT_PALETTES[style];
 }
 
-export function PaperShaderCanvas({
-	paperStyle = "receipt",
-	tornBottom = true,
-	tornTop = false,
-	ticketNotches = false,
-	tearRoughness = 1,
-	tearSeed = 1.7,
-	grainStrength = 0.09,
-	lightStrength = 0.07,
-	motionSpeed = 0.6,
-	padding = [10, 18, 10, 8],
-	onReady,
-	className,
-}: PaperShaderCanvasProps) {
-	const hostRef = useRef<HTMLDivElement | null>(null);
-	const onReadyRef = useRef(onReady);
-	onReadyRef.current = onReady;
-	const paramsRef = useRef({
-		paperStyle,
-		tornBottom,
-		tornTop,
-		ticketNotches,
-		tearRoughness,
-		tearSeed,
-		grainStrength,
-		lightStrength,
-		motionSpeed,
-		padding,
-	});
-	const uniformsRef = useRef<{
+/**
+ * Single shared WebGL engine for the entire app.
+ *
+ * Compiles the paper GLSL shader ONCE per browser tab instead of creating a new
+ * WebGL context & compiling shaders on every card, modal, or page transition.
+ * Each mounted `PaperShaderCanvas` owns a lightweight 2D `<canvas>` and blits
+ * its rendered region from the shared WebGL buffer in <0.5ms synchronously
+ * inside `useLayoutEffect` so paper and content always paint on the exact same frame.
+ */
+class SharedPaperShaderEngine {
+	private readonly renderer: THREE.WebGLRenderer;
+	private readonly scene: THREE.Scene;
+	private readonly camera: THREE.OrthographicCamera;
+	private readonly uniforms: {
 		uTime: { value: number };
 		uResolution: { value: THREE.Vector2 };
 		uMouse: { value: THREE.Vector2 };
@@ -236,10 +206,264 @@ export function PaperShaderCanvas({
 		uMarginColor: { value: THREE.Color };
 		uShadowColor: { value: THREE.Color };
 		uShadowAlpha: { value: number };
-	} | null>(null);
+	};
+
+	private readonly cards = new Set<PaperCardInstance>();
+	private maxPxW = 64;
+	private maxPxH = 64;
+	private isDark = readIsDark();
+	private rafId = 0;
+	private lastTimestamp = 0;
+	private prefersReducedMotion = false;
+	private readonly themeObserver: MutationObserver;
+
+	constructor() {
+		this.renderer = new THREE.WebGLRenderer({
+			alpha: true,
+			antialias: true,
+			premultipliedAlpha: false,
+			powerPreference: "low-power",
+		});
+		this.renderer.setClearColor(0x000000, 0);
+		this.renderer.setPixelRatio(1);
+		this.renderer.setSize(this.maxPxW, this.maxPxH, false);
+
+		this.scene = new THREE.Scene();
+		this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+		const initialPalette = getPalette("receipt", this.isDark);
+		this.uniforms = {
+			uTime: { value: 0 },
+			uResolution: { value: new THREE.Vector2(64, 64) },
+			uMouse: { value: new THREE.Vector2(0.5, 0.5) },
+			uRippleOrigin: { value: new THREE.Vector2(0.5, 0.5) },
+			uRippleTime: { value: -10 },
+			uGrainStrength: { value: 0.09 },
+			uLightStrength: { value: 0.07 },
+			uTornBottom: { value: 1 },
+			uTornTop: { value: 0 },
+			uTicketNotches: { value: 0 },
+			uTearRoughness: { value: 1 },
+			uSeed: { value: 1.7 },
+			uPaperStyle: { value: 0 },
+			uIsDark: { value: this.isDark ? 1 : 0 },
+			uPadding: { value: new THREE.Vector4(10, 18, 10, 8) },
+			uBaseColor: { value: initialPalette.base.clone() },
+			uFiberColor: { value: initialPalette.fiber.clone() },
+			uDeckleColor: { value: initialPalette.deckle.clone() },
+			uGlowColor: { value: initialPalette.glow.clone() },
+			uEdgeColor: { value: initialPalette.edge.clone() },
+			uRuleColor: { value: initialPalette.rule.clone() },
+			uMarginColor: { value: initialPalette.margin.clone() },
+			uShadowColor: { value: initialPalette.shadow.clone() },
+			uShadowAlpha: { value: initialPalette.shadowAlpha },
+		};
+
+		const geometry = new THREE.PlaneGeometry(2, 2);
+		const material = new THREE.ShaderMaterial({
+			vertexShader: PAPER_VERTEX_SHADER,
+			fragmentShader: PAPER_FRAGMENT_SHADER,
+			uniforms: this.uniforms,
+			transparent: true,
+			depthWrite: false,
+			depthTest: false,
+		});
+		this.scene.add(new THREE.Mesh(geometry, material));
+
+		// Pre-compile the GLSL program once during engine boot
+		this.renderer.compile(this.scene, this.camera);
+
+		this.prefersReducedMotion = window.matchMedia(
+			"(prefers-reduced-motion: reduce)",
+		).matches;
+
+		this.themeObserver = new MutationObserver(() => {
+			this.isDark = readIsDark();
+			for (const card of this.cards) {
+				this.renderCard(card);
+			}
+		});
+		this.themeObserver.observe(document.documentElement, {
+			attributes: true,
+			attributeFilter: ["class"],
+		});
+
+		this.renderer.domElement.addEventListener("webglcontextlost", (e) => {
+			e.preventDefault();
+			sharedEngine = null;
+			this.stopLoop();
+			this.themeObserver.disconnect();
+		});
+	}
+
+	register(card: PaperCardInstance): void {
+		this.cards.add(card);
+		this.renderCard(card);
+		if (!this.prefersReducedMotion) {
+			this.ensureLoop();
+		}
+	}
+
+	unregister(card: PaperCardInstance): void {
+		this.cards.delete(card);
+		if (this.cards.size === 0) {
+			this.stopLoop();
+		}
+	}
+
+	renderCard(card: PaperCardInstance): void {
+		if (card.pxWidth <= 0 || card.pxHeight <= 0) return;
+
+		// Grow the shared off-screen WebGL backing buffer monotonically to avoid reallocations
+		if (card.pxWidth > this.maxPxW || card.pxHeight > this.maxPxH) {
+			this.maxPxW = Math.max(this.maxPxW, card.pxWidth);
+			this.maxPxH = Math.max(this.maxPxH, card.pxHeight);
+			this.renderer.setSize(this.maxPxW, this.maxPxH, false);
+		}
+
+		const p = card.params;
+		const palette = getPalette(p.paperStyle, this.isDark);
+		const u = this.uniforms;
+
+		u.uTime.value = card.time;
+		u.uResolution.value.set(card.cssWidth, card.cssHeight);
+		u.uMouse.value.copy(card.mouse);
+		u.uRippleOrigin.value.copy(card.rippleOrigin);
+		u.uRippleTime.value = card.rippleTime;
+		u.uGrainStrength.value = p.grainStrength;
+		u.uLightStrength.value = p.lightStrength;
+		u.uTornBottom.value = p.tornBottom ? 1 : 0;
+		u.uTornTop.value = p.tornTop ? 1 : 0;
+		u.uTicketNotches.value = p.ticketNotches ? 1 : 0;
+		u.uTearRoughness.value = p.tearRoughness;
+		u.uSeed.value = p.tearSeed;
+		u.uPaperStyle.value = paperStyleToIndex(p.paperStyle);
+		u.uIsDark.value = this.isDark ? 1 : 0;
+		u.uPadding.value.set(
+			p.padding[0],
+			p.padding[1],
+			p.padding[2],
+			p.padding[3],
+		);
+		u.uBaseColor.value.copy(palette.base);
+		u.uFiberColor.value.copy(palette.fiber);
+		u.uDeckleColor.value.copy(palette.deckle);
+		u.uGlowColor.value.copy(palette.glow);
+		u.uEdgeColor.value.copy(palette.edge);
+		u.uRuleColor.value.copy(palette.rule);
+		u.uMarginColor.value.copy(palette.margin);
+		u.uShadowColor.value.copy(palette.shadow);
+		u.uShadowAlpha.value = palette.shadowAlpha;
+
+		// Render into the top-left rectangle of the shared WebGL canvas (WebGL Y=0 is bottom)
+		const vpY = this.maxPxH - card.pxHeight;
+		this.renderer.setViewport(0, vpY, card.pxWidth, card.pxHeight);
+		this.renderer.setScissor(0, vpY, card.pxWidth, card.pxHeight);
+		this.renderer.setScissorTest(true);
+		this.renderer.clear();
+		this.renderer.render(this.scene, this.camera);
+
+		card.ctx.clearRect(0, 0, card.pxWidth, card.pxHeight);
+		card.ctx.drawImage(
+			this.renderer.domElement,
+			0,
+			0,
+			card.pxWidth,
+			card.pxHeight,
+			0,
+			0,
+			card.pxWidth,
+			card.pxHeight,
+		);
+	}
+
+	private ensureLoop(): void {
+		if (this.rafId || this.cards.size === 0) return;
+		this.lastTimestamp = performance.now();
+		this.rafId = window.requestAnimationFrame(this.tick);
+	}
+
+	private stopLoop(): void {
+		if (this.rafId) {
+			window.cancelAnimationFrame(this.rafId);
+			this.rafId = 0;
+		}
+	}
+
+	private readonly tick = (now: number): void => {
+		this.rafId = 0;
+		if (this.cards.size === 0) return;
+
+		const deltaSeconds = Math.min((now - this.lastTimestamp) / 1000, 0.1);
+		this.lastTimestamp = now;
+
+		for (const card of this.cards) {
+			if (card.pxWidth <= 0 || card.pxHeight <= 0) continue;
+			card.time += deltaSeconds * card.params.motionSpeed;
+			card.mouse.lerp(card.targetMouse, 0.08);
+			this.renderCard(card);
+		}
+
+		this.rafId = window.requestAnimationFrame(this.tick);
+	};
+}
+
+let sharedEngine: SharedPaperShaderEngine | null = null;
+let webGlUnavailable = false;
+
+function getSharedPaperEngine(): SharedPaperShaderEngine | null {
+	if (typeof window === "undefined" || webGlUnavailable) return null;
+	if (!sharedEngine) {
+		try {
+			sharedEngine = new SharedPaperShaderEngine();
+		} catch {
+			webGlUnavailable = true;
+			return null;
+		}
+	}
+	return sharedEngine;
+}
+
+/**
+ * Pre-warms the singleton WebGL paper engine once during app hydration so
+ * subsequent page transitions and modals draw their shader in <0.5ms.
+ */
+export function warmPaperShaderEngine(): void {
+	getSharedPaperEngine();
+}
+
+export function PaperShaderCanvas({
+	paperStyle = "receipt",
+	tornBottom = true,
+	tornTop = false,
+	ticketNotches = false,
+	tearRoughness = 1,
+	tearSeed = 1.7,
+	grainStrength = 0.09,
+	lightStrength = 0.07,
+	motionSpeed = 0.6,
+	padding = [10, 18, 10, 8],
+	onReady,
+	className,
+}: PaperShaderCanvasProps) {
+	const hostRef = useRef<HTMLDivElement | null>(null);
+	const onReadyRef = useRef(onReady);
+	onReadyRef.current = onReady;
+
+	const paramsRef = useRef<PaperCardParams>({
+		paperStyle,
+		tornBottom,
+		tornTop,
+		ticketNotches,
+		tearRoughness,
+		tearSeed,
+		grainStrength,
+		lightStrength,
+		motionSpeed,
+		padding,
+	});
+	const cardRef = useRef<PaperCardInstance | null>(null);
 	const syncSizeRef = useRef<(() => void) | null>(null);
-	const syncPaletteRef = useRef<((render?: boolean) => void) | null>(null);
-	const renderOnceRef = useRef<(() => void) | null>(null);
 
 	const [padL, padB, padR, padT] = padding;
 
@@ -250,7 +474,7 @@ export function PaperShaderCanvas({
 			prevPadding[1] !== padB ||
 			prevPadding[2] !== padR ||
 			prevPadding[3] !== padT;
-		paramsRef.current = {
+		const nextParams: PaperCardParams = {
 			paperStyle,
 			tornBottom,
 			tornTop,
@@ -262,21 +486,15 @@ export function PaperShaderCanvas({
 			motionSpeed,
 			padding: [padL, padB, padR, padT],
 		};
-		if (!uniformsRef.current) return;
-		uniformsRef.current.uPaperStyle.value = paperStyleToIndex(paperStyle);
-		uniformsRef.current.uTornBottom.value = tornBottom ? 1 : 0;
-		uniformsRef.current.uTornTop.value = tornTop ? 1 : 0;
-		uniformsRef.current.uTicketNotches.value = ticketNotches ? 1 : 0;
-		uniformsRef.current.uTearRoughness.value = tearRoughness;
-		uniformsRef.current.uSeed.value = tearSeed;
-		uniformsRef.current.uGrainStrength.value = grainStrength;
-		uniformsRef.current.uLightStrength.value = lightStrength;
-		uniformsRef.current.uPadding.value.set(padL, padB, padR, padT);
-		syncPaletteRef.current?.(false);
+		paramsRef.current = nextParams;
+
+		const card = cardRef.current;
+		if (!card) return;
+		card.params = nextParams;
 		if (paddingChanged) {
 			syncSizeRef.current?.();
 		} else {
-			renderOnceRef.current?.();
+			getSharedPaperEngine()?.renderCard(card);
 		}
 	}, [
 		paperStyle,
@@ -294,246 +512,140 @@ export function PaperShaderCanvas({
 		padT,
 	]);
 
-	useEffect(() => {
+	useIsomorphicLayoutEffect(() => {
 		const host = hostRef.current;
 		if (!host || typeof window === "undefined") return;
 
-		let disposed = false;
-		let cleanupWebGl: (() => void) | null = null;
+		const engine = getSharedPaperEngine();
+		if (!engine) {
+			onReadyRef.current?.("fallback");
+			return;
+		}
 
-		const cancelScheduled = scheduleWebGlInit(() => {
-			if (disposed || !host.isConnected) return;
+		const canvas = document.createElement("canvas");
+		canvas.style.width = "100%";
+		canvas.style.height = "100%";
+		canvas.style.display = "block";
+		const ctx = canvas.getContext("2d");
+		if (!ctx) {
+			onReadyRef.current?.("fallback");
+			return;
+		}
+		host.appendChild(canvas);
 
-			let renderer: THREE.WebGLRenderer;
-			try {
-				renderer = new THREE.WebGLRenderer({
-					alpha: true,
-					antialias: true,
-					premultipliedAlpha: false,
-					powerPreference: "low-power",
-				});
-			} catch {
-				return;
+		const card: PaperCardInstance = {
+			canvas,
+			ctx,
+			cssWidth: 0,
+			cssHeight: 0,
+			pxWidth: 0,
+			pxHeight: 0,
+			time: 0,
+			mouse: new THREE.Vector2(0.5, 0.5),
+			targetMouse: new THREE.Vector2(0.5, 0.5),
+			rippleOrigin: new THREE.Vector2(0.5, 0.5),
+			rippleTime: -10,
+			params: paramsRef.current,
+		};
+		cardRef.current = card;
+
+		let cachedRect: DOMRect | null = null;
+		let readyFired = false;
+
+		const refreshRect = () => {
+			cachedRect = host.getBoundingClientRect();
+		};
+
+		const syncSize = () => {
+			const width = host.clientWidth;
+			const height = host.clientHeight;
+			if (width <= 0 || height <= 0) return;
+
+			const dpr = Math.min(window.devicePixelRatio || 1, 2);
+			const pxWidth = Math.max(Math.round(width * dpr), 1);
+			const pxHeight = Math.max(Math.round(height * dpr), 1);
+
+			if (
+				width !== card.cssWidth ||
+				height !== card.cssHeight ||
+				pxWidth !== card.pxWidth ||
+				pxHeight !== card.pxHeight
+			) {
+				card.cssWidth = width;
+				card.cssHeight = height;
+				card.pxWidth = pxWidth;
+				card.pxHeight = pxHeight;
+				canvas.width = pxWidth;
+				canvas.height = pxHeight;
 			}
-
-			renderer.setClearColor(0x000000, 0);
-			renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-			renderer.domElement.style.width = "100%";
-			renderer.domElement.style.height = "100%";
-			renderer.domElement.style.display = "block";
-			host.appendChild(renderer.domElement);
-
-			const scene = new THREE.Scene();
-			const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-
-			const p = paramsRef.current;
-			const initialIsDark = readIsDark();
-			const initialPalette = getPalette(p.paperStyle, initialIsDark);
-			const uniforms = {
-				uTime: { value: 0 },
-				uResolution: {
-					value: new THREE.Vector2(
-						Math.max(host.clientWidth, 1),
-						Math.max(host.clientHeight, 1),
-					),
-				},
-				uMouse: { value: new THREE.Vector2(0.5, 0.5) },
-				uRippleOrigin: { value: new THREE.Vector2(0.5, 0.5) },
-				uRippleTime: { value: -10 },
-				uGrainStrength: { value: p.grainStrength },
-				uLightStrength: { value: p.lightStrength },
-				uTornBottom: { value: p.tornBottom ? 1 : 0 },
-				uTornTop: { value: p.tornTop ? 1 : 0 },
-				uTicketNotches: { value: p.ticketNotches ? 1 : 0 },
-				uTearRoughness: { value: p.tearRoughness },
-				uSeed: { value: p.tearSeed },
-				uPaperStyle: { value: paperStyleToIndex(p.paperStyle) },
-				uIsDark: { value: initialIsDark ? 1 : 0 },
-				uPadding: {
-					value: new THREE.Vector4(
-						p.padding[0],
-						p.padding[1],
-						p.padding[2],
-						p.padding[3],
-					),
-				},
-				uBaseColor: { value: initialPalette.base.clone() },
-				uFiberColor: { value: initialPalette.fiber.clone() },
-				uDeckleColor: { value: initialPalette.deckle.clone() },
-				uGlowColor: { value: initialPalette.glow.clone() },
-				uEdgeColor: { value: initialPalette.edge.clone() },
-				uRuleColor: { value: initialPalette.rule.clone() },
-				uMarginColor: { value: initialPalette.margin.clone() },
-				uShadowColor: { value: initialPalette.shadow.clone() },
-				uShadowAlpha: { value: initialPalette.shadowAlpha },
-			};
-			uniformsRef.current = uniforms;
-
-			const geometry = new THREE.PlaneGeometry(2, 2);
-			const material = new THREE.ShaderMaterial({
-				vertexShader: PAPER_VERTEX_SHADER,
-				fragmentShader: PAPER_FRAGMENT_SHADER,
-				uniforms,
-				transparent: true,
-				depthWrite: false,
-				depthTest: false,
-			});
-			const mesh = new THREE.Mesh(geometry, material);
-			scene.add(mesh);
-
-			const targetMouse = new THREE.Vector2(0.5, 0.5);
-			const prefersReducedMotion = window.matchMedia(
-				"(prefers-reduced-motion: reduce)",
-			).matches;
-
-			const renderOnce = () => {
-				renderer.render(scene, camera);
-			};
-			renderOnceRef.current = renderOnce;
-
-			let lastWidth = 0;
-			let lastHeight = 0;
-			let lastDpr = 0;
-			let cachedRect: DOMRect | null = null;
-
-			const refreshRect = () => {
-				cachedRect = host.getBoundingClientRect();
-			};
-
-			const syncSize = () => {
-				const width = Math.max(host.clientWidth, 1);
-				const height = Math.max(host.clientHeight, 1);
-				const dpr = Math.min(window.devicePixelRatio || 1, 2);
-				if (width !== lastWidth || height !== lastHeight || dpr !== lastDpr) {
-					lastWidth = width;
-					lastHeight = height;
-					lastDpr = dpr;
-					renderer.setPixelRatio(dpr);
-					renderer.setSize(width, height, false);
-					uniforms.uResolution.value.set(width, height);
-				}
-				cachedRect = null;
-				renderOnce();
-			};
-			syncSizeRef.current = syncSize;
-
-			const syncPalette = (shouldRender = true) => {
-				const isDark = readIsDark();
-				const palette = getPalette(paramsRef.current.paperStyle, isDark);
-				uniforms.uIsDark.value = isDark ? 1 : 0;
-				uniforms.uBaseColor.value.copy(palette.base);
-				uniforms.uFiberColor.value.copy(palette.fiber);
-				uniforms.uDeckleColor.value.copy(palette.deckle);
-				uniforms.uGlowColor.value.copy(palette.glow);
-				uniforms.uEdgeColor.value.copy(palette.edge);
-				uniforms.uRuleColor.value.copy(palette.rule);
-				uniforms.uMarginColor.value.copy(palette.margin);
-				uniforms.uShadowColor.value.copy(palette.shadow);
-				uniforms.uShadowAlpha.value = palette.shadowAlpha;
-				if (shouldRender) {
-					renderOnce();
-				}
-			};
-			syncPaletteRef.current = syncPalette;
-
-			syncSize();
-			onReadyRef.current?.();
-			const resizeObserver = new ResizeObserver(syncSize);
-			resizeObserver.observe(host);
-
-			const invalidateRect = () => {
-				cachedRect = null;
-			};
-			window.addEventListener("scroll", invalidateRect, { passive: true });
-
-			const themeObserver = new MutationObserver(() => syncPalette(true));
-			themeObserver.observe(document.documentElement, {
-				attributes: true,
-				attributeFilter: ["class"],
-			});
-
-			const parentEl = host.parentElement;
-			const handlePointerEnter = () => {
-				refreshRect();
-			};
-			const handlePointerMove = (event: PointerEvent) => {
-				if (!cachedRect) refreshRect();
-				const rect = cachedRect;
-				if (!rect || rect.width <= 0 || rect.height <= 0) return;
-				const x = (event.clientX - rect.left) / rect.width;
-				const y = 1 - (event.clientY - rect.top) / rect.height;
-				targetMouse.set(
-					Math.min(Math.max(x, 0), 1),
-					Math.min(Math.max(y, 0), 1),
-				);
-			};
-
-			const handlePointerDown = (event: PointerEvent) => {
-				refreshRect();
-				const rect = cachedRect;
-				if (!rect || rect.width <= 0 || rect.height <= 0) return;
-				const x = (event.clientX - rect.left) / rect.width;
-				const y = 1 - (event.clientY - rect.top) / rect.height;
-				uniforms.uRippleOrigin.value.set(x, y);
-				uniforms.uRippleTime.value = uniforms.uTime.value;
-			};
-
-			parentEl?.addEventListener("pointerenter", handlePointerEnter, {
-				passive: true,
-			});
-			parentEl?.addEventListener("pointermove", handlePointerMove, {
-				passive: true,
-			});
-			parentEl?.addEventListener("pointerdown", handlePointerDown, {
-				passive: true,
-			});
-
-			let rafId = 0;
-			let lastTimestamp = performance.now();
-
-			const renderFrame = (now: number) => {
-				const deltaSeconds = Math.min((now - lastTimestamp) / 1000, 0.1);
-				lastTimestamp = now;
-
-				uniforms.uTime.value += deltaSeconds * paramsRef.current.motionSpeed;
-				uniforms.uMouse.value.lerp(targetMouse, 0.08);
-				renderer.render(scene, camera);
-
-				rafId = window.requestAnimationFrame(renderFrame);
-			};
-
-			if (prefersReducedMotion) {
-				renderOnce();
-			} else {
-				rafId = window.requestAnimationFrame(renderFrame);
+			cachedRect = null;
+			engine.renderCard(card);
+			if (!readyFired) {
+				readyFired = true;
+				onReadyRef.current?.("webgl");
 			}
+		};
+		syncSizeRef.current = syncSize;
 
-			cleanupWebGl = () => {
-				if (rafId) window.cancelAnimationFrame(rafId);
-				window.removeEventListener("scroll", invalidateRect);
-				resizeObserver.disconnect();
-				themeObserver.disconnect();
-				parentEl?.removeEventListener("pointerenter", handlePointerEnter);
-				parentEl?.removeEventListener("pointermove", handlePointerMove);
-				parentEl?.removeEventListener("pointerdown", handlePointerDown);
-				geometry.dispose();
-				material.dispose();
-				renderer.dispose();
-				if (renderer.domElement.parentNode === host) {
-					host.removeChild(renderer.domElement);
-				}
-				uniformsRef.current = null;
-				syncSizeRef.current = null;
-				syncPaletteRef.current = null;
-				renderOnceRef.current = null;
-			};
+		// Synchronously measure & draw the first paper frame BEFORE browser paint
+		syncSize();
+		engine.register(card);
+
+		const resizeObserver = new ResizeObserver(syncSize);
+		resizeObserver.observe(host);
+
+		const invalidateRect = () => {
+			cachedRect = null;
+		};
+		window.addEventListener("scroll", invalidateRect, { passive: true });
+
+		const parentEl = host.parentElement;
+		const handlePointerEnter = () => {
+			refreshRect();
+		};
+		const handlePointerMove = (event: PointerEvent) => {
+			if (!cachedRect) refreshRect();
+			const rect = cachedRect;
+			if (!rect || rect.width <= 0 || rect.height <= 0) return;
+			const x = (event.clientX - rect.left) / rect.width;
+			const y = 1 - (event.clientY - rect.top) / rect.height;
+			card.targetMouse.set(
+				Math.min(Math.max(x, 0), 1),
+				Math.min(Math.max(y, 0), 1),
+			);
+		};
+		const handlePointerDown = (event: PointerEvent) => {
+			refreshRect();
+			const rect = cachedRect;
+			if (!rect || rect.width <= 0 || rect.height <= 0) return;
+			const x = (event.clientX - rect.left) / rect.width;
+			const y = 1 - (event.clientY - rect.top) / rect.height;
+			card.rippleOrigin.set(x, y);
+			card.rippleTime = card.time;
+		};
+
+		parentEl?.addEventListener("pointerenter", handlePointerEnter, {
+			passive: true,
+		});
+		parentEl?.addEventListener("pointermove", handlePointerMove, {
+			passive: true,
+		});
+		parentEl?.addEventListener("pointerdown", handlePointerDown, {
+			passive: true,
 		});
 
 		return () => {
-			disposed = true;
-			cancelScheduled();
-			cleanupWebGl?.();
-			cleanupWebGl = null;
+			engine.unregister(card);
+			window.removeEventListener("scroll", invalidateRect);
+			resizeObserver.disconnect();
+			parentEl?.removeEventListener("pointerenter", handlePointerEnter);
+			parentEl?.removeEventListener("pointermove", handlePointerMove);
+			parentEl?.removeEventListener("pointerdown", handlePointerDown);
+			if (canvas.parentNode === host) {
+				host.removeChild(canvas);
+			}
+			cardRef.current = null;
+			syncSizeRef.current = null;
 		};
 	}, []);
 

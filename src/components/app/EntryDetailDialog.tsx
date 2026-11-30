@@ -102,8 +102,7 @@ export function EntryDetailDialog({
 			<div className="modal-pop w-full max-w-md">
 				<ReceiptPaper
 					paperStyle="receipt"
-					tornBottom={false}
-					enableShader={false}
+					tornBottom
 					animateEntry={false}
 					ariaLabel="Ledger entry details"
 					ariaBusy={isSubmitting}

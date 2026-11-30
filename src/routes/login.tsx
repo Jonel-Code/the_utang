@@ -93,8 +93,7 @@ function LoginPage() {
 
 				<ReceiptPaper
 					paperStyle="receipt"
-					tornBottom={false}
-					enableShader={false}
+					tornBottom
 					animateEntry={false}
 					ariaLabel="Sign in to Peer Borrow"
 					ariaBusy={isSubmitting}

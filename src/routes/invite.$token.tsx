@@ -129,8 +129,7 @@ function InviteOnboardingPage() {
 				{!canAccept || !preview ? (
 					<ReceiptPaper
 						paperStyle="receipt"
-						tornBottom={false}
-						enableShader={false}
+						tornBottom
 						animateEntry={false}
 						ariaLabel="Invite link unavailable"
 						bodyClassName="px-7 py-8"
@@ -165,7 +164,6 @@ function InviteOnboardingPage() {
 				) : (
 					<ReceiptPaper
 						paperStyle="sticky"
-						enableShader={false}
 						animateEntry={false}
 						ariaLabel="Peer Borrow invitation"
 						ariaBusy={isAccepting}

@@ -157,7 +157,6 @@ function SignupPage() {
 
 				<ReceiptPaper
 					paperStyle="sticky"
-					enableShader={false}
 					animateEntry={false}
 					ariaLabel="Create a Peer Borrow account"
 					ariaBusy={isSubmitting}

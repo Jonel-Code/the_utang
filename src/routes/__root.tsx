@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect } from "react";
-
+import { warmPaperShaderEngine } from "#/components/shared/PaperShaderCanvas";
 import { getLocale } from "#/paraglide/runtime";
 import PostHogProvider from "../integrations/posthog/provider";
 
@@ -73,6 +73,7 @@ function GlobalNavigationProgress() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
+		warmPaperShaderEngine();
 		document.documentElement.dataset.hydrated = "true";
 	}, []);
 
