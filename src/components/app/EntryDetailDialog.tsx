@@ -94,15 +94,17 @@ export function EntryDetailDialog({
 
 	return (
 		<div
-			className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+			className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
 			role="dialog"
 			aria-modal="true"
 			aria-label="Ledger entry details"
 		>
-			<div className="w-full max-w-md">
+			<div className="modal-pop w-full max-w-md">
 				<ReceiptPaper
 					paperStyle="receipt"
-					tornBottom
+					tornBottom={false}
+					enableShader={false}
+					animateEntry={false}
 					ariaLabel="Ledger entry details"
 					ariaBusy={isSubmitting}
 					bodyClassName="relative overflow-hidden px-6 py-6"
