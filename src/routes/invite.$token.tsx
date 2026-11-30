@@ -1,4 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+	createFileRoute,
+	Link,
+	useNavigate,
+	useRouter,
+} from "@tanstack/react-router";
 import {
 	AlertCircle,
 	ArrowLeft,
@@ -82,6 +87,7 @@ function getUnavailableReason(
 
 function InviteOnboardingPage() {
 	const { token, user, preview, errorMessage } = Route.useLoaderData();
+	const router = useRouter();
 	const navigate = useNavigate();
 	const [isAccepting, setIsAccepting] = useState(false);
 	const [acceptError, setAcceptError] = useState<string | null>(null);
@@ -96,6 +102,7 @@ function InviteOnboardingPage() {
 		setIsAccepting(true);
 		try {
 			await acceptPeerInviteFn({ data: { token } });
+			router.clearCache();
 			await navigate({ to: "/app", replace: true });
 		} catch (err) {
 			setAcceptError(
@@ -110,7 +117,7 @@ function InviteOnboardingPage() {
 
 	return (
 		<div className="min-h-screen bg-[var(--desk-bg)] text-[var(--paper-ink)]">
-			<main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:py-16">
+			<main className="page-stage mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:py-16">
 				<Link
 					to={user ? "/app" : "/"}
 					className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
@@ -122,7 +129,9 @@ function InviteOnboardingPage() {
 				{!canAccept || !preview ? (
 					<ReceiptPaper
 						paperStyle="receipt"
-						tornBottom
+						tornBottom={false}
+						enableShader={false}
+						animateEntry={false}
 						ariaLabel="Invite link unavailable"
 						bodyClassName="px-7 py-8"
 					>
@@ -156,6 +165,8 @@ function InviteOnboardingPage() {
 				) : (
 					<ReceiptPaper
 						paperStyle="sticky"
+						enableShader={false}
+						animateEntry={false}
 						ariaLabel="Peer Borrow invitation"
 						ariaBusy={isAccepting}
 						bodyClassName="relative overflow-hidden px-7 py-8"

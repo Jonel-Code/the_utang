@@ -15,6 +15,7 @@ import {
 	X,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { PeersPageSkeleton } from "#/components/app/RouteSkeletons";
 import {
 	ConnectPeerDialog,
 	PeerManagerProvider,
@@ -26,8 +27,8 @@ import { listPeersFn } from "#/server/index.ts";
 
 export const Route = createFileRoute("/app/peers")({
 	staleTime: 0,
-	gcTime: 0,
 	loader: () => listPeersFn(),
+	pendingComponent: PeersPageSkeleton,
 	component: AppPeersPage,
 });
 
@@ -91,7 +92,7 @@ function PeersDirectoryScreen() {
 				/>
 			) : null}
 
-			<main className="mx-auto max-w-xl space-y-5 px-4 py-7 sm:py-10">
+			<main className="page-stage mx-auto max-w-xl space-y-5 px-4 py-7 sm:py-10">
 				{/* Top header */}
 				<header className="space-y-3 px-1">
 					<div className="flex items-center justify-between gap-2">
@@ -133,6 +134,8 @@ function PeersDirectoryScreen() {
 				{overview.incomingRequests.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="sticky"
+						enableShader={false}
+						animateEntry={false}
 						ariaLabel="Incoming requests"
 						bodyClassName="px-6 py-5"
 					>
@@ -207,7 +210,9 @@ function PeersDirectoryScreen() {
 				{/* Connected peers */}
 				<ReceiptPaper
 					paperStyle="receipt"
-					tornBottom
+					tornBottom={false}
+					enableShader={false}
+					animateEntry={false}
 					ariaLabel="Connected peers"
 					bodyClassName="px-6 py-5"
 				>
@@ -389,6 +394,8 @@ function PeersDirectoryScreen() {
 				{overview.outgoingRequests.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="notebook"
+						enableShader={false}
+						animateEntry={false}
 						ariaLabel="Outgoing requests"
 						bodyClassName="px-6 py-5"
 					>
@@ -442,6 +449,8 @@ function PeersDirectoryScreen() {
 				{activeInvites.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="notebook"
+						enableShader={false}
+						animateEntry={false}
 						ariaLabel="Active invite links"
 						bodyClassName="px-6 py-5"
 					>
@@ -495,6 +504,8 @@ function PeersDirectoryScreen() {
 				{overview.blocked.length > 0 ? (
 					<ReceiptPaper
 						paperStyle="notebook"
+						enableShader={false}
+						animateEntry={false}
 						ariaLabel="Blocked peers"
 						bodyClassName="px-6 py-5"
 					>

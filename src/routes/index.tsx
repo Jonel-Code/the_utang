@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Check, Handshake, ReceiptText, Split } from "lucide-react";
 import { ReceiptPaper } from "#/components/shared";
+import { getCachedSession } from "#/lib/sessionCache.ts";
 import { getSessionFn } from "#/server/index.ts";
 
 export const Route = createFileRoute("/")({
-	loader: () => getSessionFn(),
+	loader: () => getCachedSession(() => getSessionFn()),
 	component: Home,
 });
 
@@ -13,7 +14,7 @@ function Home() {
 
 	return (
 		<div className="min-h-screen bg-[var(--desk-bg)] text-[var(--paper-ink)]">
-			<main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-12 sm:py-16">
+			<main className="page-stage mx-auto flex max-w-2xl flex-col gap-6 px-4 py-12 sm:py-16">
 				<header className="flex items-center justify-between px-1">
 					<span className="hand-display text-2xl font-bold tracking-tight">
 						Peer Borrow
@@ -49,6 +50,7 @@ function Home() {
 
 				<ReceiptPaper
 					paperStyle="sticky"
+					animateEntry={false}
 					ariaLabel="Peer Borrow introduction"
 					className="-rotate-[0.4deg]"
 					bodyClassName="px-7 py-8 sm:px-9 sm:py-10"
@@ -66,37 +68,28 @@ function Home() {
 						off as they pay back in chunks.
 					</p>
 
-					<div className="mt-7 flex flex-wrap items-center gap-3">
-						{user ? (
+					{!user && (
+						<div className="mt-7 flex flex-wrap items-center gap-3">
 							<Link
-								to="/app"
+								to="/signup"
 								className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
 							>
-								Open your ledger
+								Create your book
 								<ArrowRight className="h-4 w-4" />
 							</Link>
-						) : (
-							<>
-								<Link
-									to="/signup"
-									className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
-								>
-									Create your book
-									<ArrowRight className="h-4 w-4" />
-								</Link>
-								<Link
-									to="/login"
-									className="inline-flex items-center gap-2 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-5 py-3 text-sm font-semibold text-[var(--paper-ink)] transition hover:-translate-y-0.5"
-								>
-									Sign in
-								</Link>
-							</>
-						)}
-					</div>
+							<Link
+								to="/login"
+								className="inline-flex items-center gap-2 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-5 py-3 text-sm font-semibold text-[var(--paper-ink)] transition hover:-translate-y-0.5"
+							>
+								Sign in
+							</Link>
+						</div>
+					)}
 				</ReceiptPaper>
 
 				<ReceiptPaper
 					paperStyle="notebook"
+					animateEntry={false}
 					ariaLabel="How Peer Borrow works"
 					bodyClassName="px-7 py-7 sm:px-9"
 				>

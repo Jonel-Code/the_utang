@@ -3,10 +3,12 @@ import {
 	Link,
 	redirect,
 	useNavigate,
+	useRouter,
 } from "@tanstack/react-router";
 import { ArrowLeft, Check, Loader2, UserPlus } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { ReceiptPaper } from "#/components/shared";
+import { getCachedSession, setCachedSession } from "#/lib/sessionCache.ts";
 import {
 	checkHandleAvailabilityFn,
 	getSessionFn,
@@ -41,7 +43,7 @@ export const Route = createFileRoute("/signup")({
 				: undefined,
 	}),
 	beforeLoad: async ({ search }) => {
-		const { user } = await getSessionFn();
+		const { user } = await getCachedSession(() => getSessionFn());
 		if (user) {
 			const destination = search.invite
 				? `/invite/${encodeURIComponent(search.invite)}`
@@ -54,6 +56,7 @@ export const Route = createFileRoute("/signup")({
 
 function SignupPage() {
 	const search = Route.useSearch();
+	const router = useRouter();
 	const navigate = useNavigate();
 
 	const [name, setName] = useState("");
@@ -118,7 +121,7 @@ function SignupPage() {
 
 		setIsSubmitting(true);
 		try {
-			await signupFn({
+			const res = await signupFn({
 				data: {
 					name: name.trim(),
 					handle: handle.trim().replace(/^@+/, "").toLowerCase(),
@@ -126,6 +129,8 @@ function SignupPage() {
 					password,
 				},
 			});
+			setCachedSession(res.user);
+			router.clearCache();
 			const destination = search.invite
 				? `/invite/${encodeURIComponent(search.invite)}`
 				: (search.redirect ?? "/app");
@@ -141,7 +146,7 @@ function SignupPage() {
 
 	return (
 		<div className="min-h-screen bg-[var(--desk-bg)] text-[var(--paper-ink)]">
-			<main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:py-16">
+			<main className="page-stage mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:py-16">
 				<Link
 					to="/"
 					className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
@@ -152,6 +157,8 @@ function SignupPage() {
 
 				<ReceiptPaper
 					paperStyle="sticky"
+					enableShader={false}
+					animateEntry={false}
 					ariaLabel="Create a Peer Borrow account"
 					ariaBusy={isSubmitting}
 					bodyClassName="relative overflow-hidden px-7 py-8"

@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useMemo } from "react";
+import { type ReactNode, useCallback, useId, useMemo, useState } from "react";
 import { cn } from "#/lib/utils";
 import { PaperShaderCanvas, type PaperStyle } from "./PaperShaderCanvas";
 
@@ -65,10 +65,16 @@ export function ReceiptPaper({
 	bodyClassName,
 }: ReceiptPaperProps) {
 	const reactId = useId();
+	const [shaderReady, setShaderReady] = useState(false);
+	const handleShaderReady = useCallback(() => {
+		setShaderReady(true);
+	}, []);
 	const resolvedSeed = useMemo(
 		() => tearSeed ?? hashIdToSeed(reactId),
 		[tearSeed, reactId],
 	);
+
+	const showCssPaper = !enableShader || !shaderReady;
 
 	const effectiveTornBottom = paperStyle === "receipt" ? tornBottom : false;
 	const effectiveTornTop = paperStyle === "receipt" ? tornTop : false;
@@ -96,9 +102,9 @@ export function ReceiptPaper({
 			<div
 				className={cn(
 					"relative w-full",
-					!enableShader && "receipt-sheet",
-					!enableShader && paperStyle === "sticky" && "sticky-sheet",
-					!enableShader && paperStyle === "notebook" && "notebook-sheet",
+					showCssPaper && "receipt-sheet",
+					showCssPaper && paperStyle === "sticky" && "sticky-sheet",
+					showCssPaper && paperStyle === "notebook" && "notebook-sheet",
 				)}
 			>
 				{enableShader ? (
@@ -113,6 +119,7 @@ export function ReceiptPaper({
 						lightStrength={lightStrength}
 						motionSpeed={motionSpeed}
 						padding={bleed}
+						onReady={handleShaderReady}
 					/>
 				) : null}
 

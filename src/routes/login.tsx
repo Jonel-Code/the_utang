@@ -3,10 +3,12 @@ import {
 	Link,
 	redirect,
 	useNavigate,
+	useRouter,
 } from "@tanstack/react-router";
 import { ArrowLeft, Loader2, LogIn } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { ReceiptPaper } from "#/components/shared";
+import { getCachedSession, setCachedSession } from "#/lib/sessionCache.ts";
 import { getSessionFn, loginFn } from "#/server/index.ts";
 
 export interface LoginSearch {
@@ -30,7 +32,7 @@ export const Route = createFileRoute("/login")({
 				: undefined,
 	}),
 	beforeLoad: async ({ search }) => {
-		const { user } = await getSessionFn();
+		const { user } = await getCachedSession(() => getSessionFn());
 		if (user) {
 			const destination = search.invite
 				? `/invite/${encodeURIComponent(search.invite)}`
@@ -43,6 +45,7 @@ export const Route = createFileRoute("/login")({
 
 function LoginPage() {
 	const search = Route.useSearch();
+	const router = useRouter();
 	const navigate = useNavigate();
 	const [identifier, setIdentifier] = useState("");
 	const [password, setPassword] = useState("");
@@ -54,12 +57,14 @@ function LoginPage() {
 		setError(null);
 		setIsSubmitting(true);
 		try {
-			await loginFn({
+			const res = await loginFn({
 				data: {
 					identifier: identifier.trim(),
 					password,
 				},
 			});
+			setCachedSession(res.user);
+			router.clearCache();
 			const destination = search.invite
 				? `/invite/${encodeURIComponent(search.invite)}`
 				: (search.redirect ?? "/app");
@@ -77,7 +82,7 @@ function LoginPage() {
 
 	return (
 		<div className="min-h-screen bg-[var(--desk-bg)] text-[var(--paper-ink)]">
-			<main className="mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:py-16">
+			<main className="page-stage mx-auto flex max-w-md flex-col gap-5 px-4 py-12 sm:py-16">
 				<Link
 					to="/"
 					className="inline-flex w-fit items-center gap-1 text-xs font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
@@ -88,7 +93,9 @@ function LoginPage() {
 
 				<ReceiptPaper
 					paperStyle="receipt"
-					tornBottom
+					tornBottom={false}
+					enableShader={false}
+					animateEntry={false}
 					ariaLabel="Sign in to Peer Borrow"
 					ariaBusy={isSubmitting}
 					bodyClassName="relative overflow-hidden px-7 py-8"

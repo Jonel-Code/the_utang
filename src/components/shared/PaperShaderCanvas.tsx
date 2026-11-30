@@ -29,7 +29,55 @@ export interface PaperShaderCanvasProps {
 	motionSpeed?: number;
 	/** Canvas bleed padding [left, bottom, right, top] in CSS px for shadow & tear */
 	padding?: [number, number, number, number];
+	/** Invoked after the WebGL canvas has rendered its first frame */
+	onReady?: () => void;
 	className?: string;
+}
+
+/**
+ * Staggers WebGL context creation & GLSL shader compilation across animation
+ * frames (max 1 init per frame, after the route transition paints) so mounting
+ * multiple `ReceiptPaper` cards on a page never freezes the UI thread.
+ */
+const pendingWebGlInits: Array<() => void> = [];
+let webGlFlushScheduled = false;
+
+function scheduleWebGlInit(task: () => void): () => void {
+	let cancelled = false;
+	const wrapped = () => {
+		if (!cancelled) {
+			task();
+		}
+	};
+	pendingWebGlInits.push(wrapped);
+
+	const pump = () => {
+		const next = pendingWebGlInits.shift();
+		if (next) {
+			next();
+		}
+		if (pendingWebGlInits.length > 0) {
+			window.requestAnimationFrame(pump);
+		} else {
+			webGlFlushScheduled = false;
+		}
+	};
+
+	if (!webGlFlushScheduled && typeof window !== "undefined") {
+		webGlFlushScheduled = true;
+		// Let the 180ms page transition finish at locked 60fps before compiling shaders
+		window.setTimeout(() => {
+			window.requestAnimationFrame(pump);
+		}, 200);
+	}
+
+	return () => {
+		cancelled = true;
+		const idx = pendingWebGlInits.indexOf(wrapped);
+		if (idx !== -1) {
+			pendingWebGlInits.splice(idx, 1);
+		}
+	};
 }
 
 interface PaperPalette {
@@ -145,9 +193,12 @@ export function PaperShaderCanvas({
 	lightStrength = 0.07,
 	motionSpeed = 0.6,
 	padding = [10, 18, 10, 8],
+	onReady,
 	className,
 }: PaperShaderCanvasProps) {
 	const hostRef = useRef<HTMLDivElement | null>(null);
+	const onReadyRef = useRef(onReady);
+	onReadyRef.current = onReady;
 	const paramsRef = useRef({
 		paperStyle,
 		tornBottom,
@@ -247,224 +298,242 @@ export function PaperShaderCanvas({
 		const host = hostRef.current;
 		if (!host || typeof window === "undefined") return;
 
-		let renderer: THREE.WebGLRenderer;
-		try {
-			renderer = new THREE.WebGLRenderer({
-				alpha: true,
-				antialias: true,
-				premultipliedAlpha: false,
-				powerPreference: "low-power",
+		let disposed = false;
+		let cleanupWebGl: (() => void) | null = null;
+
+		const cancelScheduled = scheduleWebGlInit(() => {
+			if (disposed || !host.isConnected) return;
+
+			let renderer: THREE.WebGLRenderer;
+			try {
+				renderer = new THREE.WebGLRenderer({
+					alpha: true,
+					antialias: true,
+					premultipliedAlpha: false,
+					powerPreference: "low-power",
+				});
+			} catch {
+				return;
+			}
+
+			renderer.setClearColor(0x000000, 0);
+			renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+			renderer.domElement.style.width = "100%";
+			renderer.domElement.style.height = "100%";
+			renderer.domElement.style.display = "block";
+			host.appendChild(renderer.domElement);
+
+			const scene = new THREE.Scene();
+			const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+			const p = paramsRef.current;
+			const initialIsDark = readIsDark();
+			const initialPalette = getPalette(p.paperStyle, initialIsDark);
+			const uniforms = {
+				uTime: { value: 0 },
+				uResolution: {
+					value: new THREE.Vector2(
+						Math.max(host.clientWidth, 1),
+						Math.max(host.clientHeight, 1),
+					),
+				},
+				uMouse: { value: new THREE.Vector2(0.5, 0.5) },
+				uRippleOrigin: { value: new THREE.Vector2(0.5, 0.5) },
+				uRippleTime: { value: -10 },
+				uGrainStrength: { value: p.grainStrength },
+				uLightStrength: { value: p.lightStrength },
+				uTornBottom: { value: p.tornBottom ? 1 : 0 },
+				uTornTop: { value: p.tornTop ? 1 : 0 },
+				uTicketNotches: { value: p.ticketNotches ? 1 : 0 },
+				uTearRoughness: { value: p.tearRoughness },
+				uSeed: { value: p.tearSeed },
+				uPaperStyle: { value: paperStyleToIndex(p.paperStyle) },
+				uIsDark: { value: initialIsDark ? 1 : 0 },
+				uPadding: {
+					value: new THREE.Vector4(
+						p.padding[0],
+						p.padding[1],
+						p.padding[2],
+						p.padding[3],
+					),
+				},
+				uBaseColor: { value: initialPalette.base.clone() },
+				uFiberColor: { value: initialPalette.fiber.clone() },
+				uDeckleColor: { value: initialPalette.deckle.clone() },
+				uGlowColor: { value: initialPalette.glow.clone() },
+				uEdgeColor: { value: initialPalette.edge.clone() },
+				uRuleColor: { value: initialPalette.rule.clone() },
+				uMarginColor: { value: initialPalette.margin.clone() },
+				uShadowColor: { value: initialPalette.shadow.clone() },
+				uShadowAlpha: { value: initialPalette.shadowAlpha },
+			};
+			uniformsRef.current = uniforms;
+
+			const geometry = new THREE.PlaneGeometry(2, 2);
+			const material = new THREE.ShaderMaterial({
+				vertexShader: PAPER_VERTEX_SHADER,
+				fragmentShader: PAPER_FRAGMENT_SHADER,
+				uniforms,
+				transparent: true,
+				depthWrite: false,
+				depthTest: false,
 			});
-		} catch {
-			return;
-		}
+			const mesh = new THREE.Mesh(geometry, material);
+			scene.add(mesh);
 
-		renderer.setClearColor(0x000000, 0);
-		renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-		renderer.domElement.style.width = "100%";
-		renderer.domElement.style.height = "100%";
-		renderer.domElement.style.display = "block";
-		host.appendChild(renderer.domElement);
+			const targetMouse = new THREE.Vector2(0.5, 0.5);
+			const prefersReducedMotion = window.matchMedia(
+				"(prefers-reduced-motion: reduce)",
+			).matches;
 
-		const scene = new THREE.Scene();
-		const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+			const renderOnce = () => {
+				renderer.render(scene, camera);
+			};
+			renderOnceRef.current = renderOnce;
 
-		const p = paramsRef.current;
-		const initialIsDark = readIsDark();
-		const initialPalette = getPalette(p.paperStyle, initialIsDark);
-		const uniforms = {
-			uTime: { value: 0 },
-			uResolution: {
-				value: new THREE.Vector2(
-					Math.max(host.clientWidth, 1),
-					Math.max(host.clientHeight, 1),
-				),
-			},
-			uMouse: { value: new THREE.Vector2(0.5, 0.5) },
-			uRippleOrigin: { value: new THREE.Vector2(0.5, 0.5) },
-			uRippleTime: { value: -10 },
-			uGrainStrength: { value: p.grainStrength },
-			uLightStrength: { value: p.lightStrength },
-			uTornBottom: { value: p.tornBottom ? 1 : 0 },
-			uTornTop: { value: p.tornTop ? 1 : 0 },
-			uTicketNotches: { value: p.ticketNotches ? 1 : 0 },
-			uTearRoughness: { value: p.tearRoughness },
-			uSeed: { value: p.tearSeed },
-			uPaperStyle: { value: paperStyleToIndex(p.paperStyle) },
-			uIsDark: { value: initialIsDark ? 1 : 0 },
-			uPadding: {
-				value: new THREE.Vector4(
-					p.padding[0],
-					p.padding[1],
-					p.padding[2],
-					p.padding[3],
-				),
-			},
-			uBaseColor: { value: initialPalette.base.clone() },
-			uFiberColor: { value: initialPalette.fiber.clone() },
-			uDeckleColor: { value: initialPalette.deckle.clone() },
-			uGlowColor: { value: initialPalette.glow.clone() },
-			uEdgeColor: { value: initialPalette.edge.clone() },
-			uRuleColor: { value: initialPalette.rule.clone() },
-			uMarginColor: { value: initialPalette.margin.clone() },
-			uShadowColor: { value: initialPalette.shadow.clone() },
-			uShadowAlpha: { value: initialPalette.shadowAlpha },
-		};
-		uniformsRef.current = uniforms;
+			let lastWidth = 0;
+			let lastHeight = 0;
+			let lastDpr = 0;
+			let cachedRect: DOMRect | null = null;
 
-		const geometry = new THREE.PlaneGeometry(2, 2);
-		const material = new THREE.ShaderMaterial({
-			vertexShader: PAPER_VERTEX_SHADER,
-			fragmentShader: PAPER_FRAGMENT_SHADER,
-			uniforms,
-			transparent: true,
-			depthWrite: false,
-			depthTest: false,
-		});
-		const mesh = new THREE.Mesh(geometry, material);
-		scene.add(mesh);
+			const refreshRect = () => {
+				cachedRect = host.getBoundingClientRect();
+			};
 
-		const targetMouse = new THREE.Vector2(0.5, 0.5);
-		const prefersReducedMotion = window.matchMedia(
-			"(prefers-reduced-motion: reduce)",
-		).matches;
-
-		const renderOnce = () => {
-			renderer.render(scene, camera);
-		};
-		renderOnceRef.current = renderOnce;
-
-		let lastWidth = 0;
-		let lastHeight = 0;
-		let lastDpr = 0;
-		let cachedRect: DOMRect | null = null;
-
-		const refreshRect = () => {
-			cachedRect = host.getBoundingClientRect();
-		};
-
-		const syncSize = () => {
-			const width = Math.max(host.clientWidth, 1);
-			const height = Math.max(host.clientHeight, 1);
-			const dpr = Math.min(window.devicePixelRatio || 1, 2);
-			if (width !== lastWidth || height !== lastHeight || dpr !== lastDpr) {
-				lastWidth = width;
-				lastHeight = height;
-				lastDpr = dpr;
-				renderer.setPixelRatio(dpr);
-				renderer.setSize(width, height, false);
-				uniforms.uResolution.value.set(width, height);
-			}
-			cachedRect = null;
-			renderOnce();
-		};
-		syncSizeRef.current = syncSize;
-
-		const syncPalette = (shouldRender = true) => {
-			const isDark = readIsDark();
-			const palette = getPalette(paramsRef.current.paperStyle, isDark);
-			uniforms.uIsDark.value = isDark ? 1 : 0;
-			uniforms.uBaseColor.value.copy(palette.base);
-			uniforms.uFiberColor.value.copy(palette.fiber);
-			uniforms.uDeckleColor.value.copy(palette.deckle);
-			uniforms.uGlowColor.value.copy(palette.glow);
-			uniforms.uEdgeColor.value.copy(palette.edge);
-			uniforms.uRuleColor.value.copy(palette.rule);
-			uniforms.uMarginColor.value.copy(palette.margin);
-			uniforms.uShadowColor.value.copy(palette.shadow);
-			uniforms.uShadowAlpha.value = palette.shadowAlpha;
-			if (shouldRender) {
+			const syncSize = () => {
+				const width = Math.max(host.clientWidth, 1);
+				const height = Math.max(host.clientHeight, 1);
+				const dpr = Math.min(window.devicePixelRatio || 1, 2);
+				if (width !== lastWidth || height !== lastHeight || dpr !== lastDpr) {
+					lastWidth = width;
+					lastHeight = height;
+					lastDpr = dpr;
+					renderer.setPixelRatio(dpr);
+					renderer.setSize(width, height, false);
+					uniforms.uResolution.value.set(width, height);
+				}
+				cachedRect = null;
 				renderOnce();
+			};
+			syncSizeRef.current = syncSize;
+
+			const syncPalette = (shouldRender = true) => {
+				const isDark = readIsDark();
+				const palette = getPalette(paramsRef.current.paperStyle, isDark);
+				uniforms.uIsDark.value = isDark ? 1 : 0;
+				uniforms.uBaseColor.value.copy(palette.base);
+				uniforms.uFiberColor.value.copy(palette.fiber);
+				uniforms.uDeckleColor.value.copy(palette.deckle);
+				uniforms.uGlowColor.value.copy(palette.glow);
+				uniforms.uEdgeColor.value.copy(palette.edge);
+				uniforms.uRuleColor.value.copy(palette.rule);
+				uniforms.uMarginColor.value.copy(palette.margin);
+				uniforms.uShadowColor.value.copy(palette.shadow);
+				uniforms.uShadowAlpha.value = palette.shadowAlpha;
+				if (shouldRender) {
+					renderOnce();
+				}
+			};
+			syncPaletteRef.current = syncPalette;
+
+			syncSize();
+			onReadyRef.current?.();
+			const resizeObserver = new ResizeObserver(syncSize);
+			resizeObserver.observe(host);
+
+			const invalidateRect = () => {
+				cachedRect = null;
+			};
+			window.addEventListener("scroll", invalidateRect, { passive: true });
+
+			const themeObserver = new MutationObserver(() => syncPalette(true));
+			themeObserver.observe(document.documentElement, {
+				attributes: true,
+				attributeFilter: ["class"],
+			});
+
+			const parentEl = host.parentElement;
+			const handlePointerEnter = () => {
+				refreshRect();
+			};
+			const handlePointerMove = (event: PointerEvent) => {
+				if (!cachedRect) refreshRect();
+				const rect = cachedRect;
+				if (!rect || rect.width <= 0 || rect.height <= 0) return;
+				const x = (event.clientX - rect.left) / rect.width;
+				const y = 1 - (event.clientY - rect.top) / rect.height;
+				targetMouse.set(
+					Math.min(Math.max(x, 0), 1),
+					Math.min(Math.max(y, 0), 1),
+				);
+			};
+
+			const handlePointerDown = (event: PointerEvent) => {
+				refreshRect();
+				const rect = cachedRect;
+				if (!rect || rect.width <= 0 || rect.height <= 0) return;
+				const x = (event.clientX - rect.left) / rect.width;
+				const y = 1 - (event.clientY - rect.top) / rect.height;
+				uniforms.uRippleOrigin.value.set(x, y);
+				uniforms.uRippleTime.value = uniforms.uTime.value;
+			};
+
+			parentEl?.addEventListener("pointerenter", handlePointerEnter, {
+				passive: true,
+			});
+			parentEl?.addEventListener("pointermove", handlePointerMove, {
+				passive: true,
+			});
+			parentEl?.addEventListener("pointerdown", handlePointerDown, {
+				passive: true,
+			});
+
+			let rafId = 0;
+			let lastTimestamp = performance.now();
+
+			const renderFrame = (now: number) => {
+				const deltaSeconds = Math.min((now - lastTimestamp) / 1000, 0.1);
+				lastTimestamp = now;
+
+				uniforms.uTime.value += deltaSeconds * paramsRef.current.motionSpeed;
+				uniforms.uMouse.value.lerp(targetMouse, 0.08);
+				renderer.render(scene, camera);
+
+				rafId = window.requestAnimationFrame(renderFrame);
+			};
+
+			if (prefersReducedMotion) {
+				renderOnce();
+			} else {
+				rafId = window.requestAnimationFrame(renderFrame);
 			}
-		};
-		syncPaletteRef.current = syncPalette;
 
-		syncSize();
-		const resizeObserver = new ResizeObserver(syncSize);
-		resizeObserver.observe(host);
-
-		const invalidateRect = () => {
-			cachedRect = null;
-		};
-		window.addEventListener("scroll", invalidateRect, { passive: true });
-
-		const themeObserver = new MutationObserver(() => syncPalette(true));
-		themeObserver.observe(document.documentElement, {
-			attributes: true,
-			attributeFilter: ["class"],
+			cleanupWebGl = () => {
+				if (rafId) window.cancelAnimationFrame(rafId);
+				window.removeEventListener("scroll", invalidateRect);
+				resizeObserver.disconnect();
+				themeObserver.disconnect();
+				parentEl?.removeEventListener("pointerenter", handlePointerEnter);
+				parentEl?.removeEventListener("pointermove", handlePointerMove);
+				parentEl?.removeEventListener("pointerdown", handlePointerDown);
+				geometry.dispose();
+				material.dispose();
+				renderer.dispose();
+				if (renderer.domElement.parentNode === host) {
+					host.removeChild(renderer.domElement);
+				}
+				uniformsRef.current = null;
+				syncSizeRef.current = null;
+				syncPaletteRef.current = null;
+				renderOnceRef.current = null;
+			};
 		});
-
-		const parentEl = host.parentElement;
-		const handlePointerEnter = () => {
-			refreshRect();
-		};
-		const handlePointerMove = (event: PointerEvent) => {
-			if (!cachedRect) refreshRect();
-			const rect = cachedRect;
-			if (!rect || rect.width <= 0 || rect.height <= 0) return;
-			const x = (event.clientX - rect.left) / rect.width;
-			const y = 1 - (event.clientY - rect.top) / rect.height;
-			targetMouse.set(Math.min(Math.max(x, 0), 1), Math.min(Math.max(y, 0), 1));
-		};
-
-		const handlePointerDown = (event: PointerEvent) => {
-			refreshRect();
-			const rect = cachedRect;
-			if (!rect || rect.width <= 0 || rect.height <= 0) return;
-			const x = (event.clientX - rect.left) / rect.width;
-			const y = 1 - (event.clientY - rect.top) / rect.height;
-			uniforms.uRippleOrigin.value.set(x, y);
-			uniforms.uRippleTime.value = uniforms.uTime.value;
-		};
-
-		parentEl?.addEventListener("pointerenter", handlePointerEnter, {
-			passive: true,
-		});
-		parentEl?.addEventListener("pointermove", handlePointerMove, {
-			passive: true,
-		});
-		parentEl?.addEventListener("pointerdown", handlePointerDown, {
-			passive: true,
-		});
-
-		let rafId = 0;
-		let lastTimestamp = performance.now();
-
-		const renderFrame = (now: number) => {
-			const deltaSeconds = Math.min((now - lastTimestamp) / 1000, 0.1);
-			lastTimestamp = now;
-
-			uniforms.uTime.value += deltaSeconds * paramsRef.current.motionSpeed;
-			uniforms.uMouse.value.lerp(targetMouse, 0.08);
-			renderer.render(scene, camera);
-
-			rafId = window.requestAnimationFrame(renderFrame);
-		};
-
-		if (prefersReducedMotion) {
-			renderOnce();
-		} else {
-			rafId = window.requestAnimationFrame(renderFrame);
-		}
 
 		return () => {
-			if (rafId) window.cancelAnimationFrame(rafId);
-			window.removeEventListener("scroll", invalidateRect);
-			resizeObserver.disconnect();
-			themeObserver.disconnect();
-			parentEl?.removeEventListener("pointerenter", handlePointerEnter);
-			parentEl?.removeEventListener("pointermove", handlePointerMove);
-			parentEl?.removeEventListener("pointerdown", handlePointerDown);
-			geometry.dispose();
-			material.dispose();
-			renderer.dispose();
-			if (renderer.domElement.parentNode === host) {
-				host.removeChild(renderer.domElement);
-			}
-			uniformsRef.current = null;
-			syncSizeRef.current = null;
-			syncPaletteRef.current = null;
-			renderOnceRef.current = null;
+			disposed = true;
+			cancelScheduled();
+			cleanupWebGl?.();
+			cleanupWebGl = null;
 		};
 	}, []);
 

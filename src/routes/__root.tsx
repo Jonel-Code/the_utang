@@ -1,5 +1,10 @@
 import { TanStackDevtools } from "@tanstack/react-devtools";
-import { createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import {
+	createRootRoute,
+	HeadContent,
+	Scripts,
+	useRouterState,
+} from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect } from "react";
 
@@ -50,6 +55,22 @@ export const Route = createRootRoute({
 	shellComponent: RootDocument,
 });
 
+function GlobalNavigationProgress() {
+	const isNavigating = useRouterState({
+		select: (s) => s.status === "pending" || s.isLoading,
+	});
+
+	if (!isNavigating) return null;
+
+	return (
+		<div
+			role="progressbar"
+			aria-label="Navigating"
+			className="ink-loader-bar pointer-events-none fixed inset-x-0 top-0 z-[60] h-[2.5px]"
+		/>
+	);
+}
+
 function RootDocument({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		document.documentElement.dataset.hydrated = "true";
@@ -62,6 +83,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 			</head>
 			<body className="bg-[var(--desk-bg)] text-[var(--paper-ink)] antialiased">
 				<PostHogProvider>
+					<GlobalNavigationProgress />
 					{children}
 					<TanStackDevtools
 						config={{
