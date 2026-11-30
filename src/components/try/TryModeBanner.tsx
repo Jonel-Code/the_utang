@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { RotateCcw, Sparkles, UserRound } from "lucide-react";
 import { useSyncExternalStore } from "react";
+import { IS_DEMO_BUILD } from "#/lib/demoBuild.ts";
 import { getTryModeBackend } from "#/lib/tryMode";
 
 /**
@@ -63,12 +64,14 @@ export function TryModeBanner() {
 						<span>Reset</span>
 					</button>
 
-					<Link
-						to="/signup"
-						className="hidden rounded-full bg-[var(--paper-ink)] px-2.5 py-1 text-xs font-semibold text-[var(--paper)] transition hover:opacity-90 sm:inline-flex"
-					>
-						Sign up
-					</Link>
+					{IS_DEMO_BUILD ? null : (
+						<Link
+							to="/signup"
+							className="hidden rounded-full bg-[var(--paper-ink)] px-2.5 py-1 text-xs font-semibold text-[var(--paper)] transition hover:opacity-90 sm:inline-flex"
+						>
+							Sign up
+						</Link>
+					)}
 				</div>
 			</div>
 		</aside>

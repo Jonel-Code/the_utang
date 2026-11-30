@@ -19,6 +19,7 @@ import {
 	slugifyHandle,
 	validateAuthSearch,
 } from "#/lib/authRedirect.ts";
+import { redirectToSandboxInDemoBuild } from "#/lib/demoBuild.ts";
 import { getCachedSession, setCachedSession } from "#/lib/sessionCache.ts";
 import {
 	checkHandleAvailabilityFn,
@@ -32,6 +33,7 @@ export type SignupSearch = AuthRedirectSearch;
 export const Route = createFileRoute("/signup")({
 	validateSearch: validateAuthSearch,
 	beforeLoad: async ({ search }) => {
+		redirectToSandboxInDemoBuild();
 		const { user } = await getCachedSession(() => getSessionFn());
 		if (user) {
 			throw redirect({ href: resolvePostAuthDestination(search) });

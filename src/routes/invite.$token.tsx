@@ -1,6 +1,7 @@
 import {
 	createFileRoute,
 	Link,
+	redirect,
 	useNavigate,
 	useRouter,
 } from "@tanstack/react-router";
@@ -8,6 +9,7 @@ import { AlertCircle, Loader2, LogIn, UserCheck, UserPlus } from "lucide-react";
 import { useState } from "react";
 import { AuthPaperShell } from "#/components/shared";
 import { getErrorMessage } from "#/components/shared/utils/formatters";
+import { IS_DEMO_BUILD } from "#/lib/demoBuild.ts";
 import { getCachedSession } from "#/lib/sessionCache.ts";
 import {
 	acceptPeerInviteFn,
@@ -32,6 +34,15 @@ interface InviteLoaderData {
 export const Route = createFileRoute("/invite/$token")({
 	staleTime: 0,
 	gcTime: 0,
+	beforeLoad: ({ params }) => {
+		if (IS_DEMO_BUILD) {
+			throw redirect({
+				to: "/try/invite/$token",
+				params: { token: params.token },
+				replace: true,
+			});
+		}
+	},
 	loader: async ({ params }): Promise<InviteLoaderData> => {
 		const sessionPromise = getCachedSession(() => getSessionFn()).catch(() => ({
 			user: null,

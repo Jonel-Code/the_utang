@@ -8,11 +8,14 @@ import {
 	Split,
 } from "lucide-react";
 import { ReceiptPaper } from "#/components/shared";
+import { IS_DEMO_BUILD } from "#/lib/demoBuild.ts";
 import { getCachedSession } from "#/lib/sessionCache.ts";
 import { getSessionFn } from "#/server/index.ts";
 
 export const Route = createFileRoute("/")({
-	loader: () => getCachedSession(() => getSessionFn()),
+	// The demo build has no backend to ask for a session.
+	loader: () =>
+		IS_DEMO_BUILD ? { user: null } : getCachedSession(() => getSessionFn()),
 	component: Home,
 });
 
@@ -49,7 +52,7 @@ function Home() {
 					</p>
 
 					<div className="mt-7 flex flex-wrap items-center gap-3">
-						{user ? (
+						{IS_DEMO_BUILD ? null : user ? (
 							<Link
 								to="/app"
 								className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
@@ -76,10 +79,14 @@ function Home() {
 						)}
 						<Link
 							to="/try"
-							className="inline-flex items-center gap-2 rounded-full border border-dashed border-[var(--stamp-warm)]/60 bg-amber-500/10 px-5 py-3 text-sm font-semibold text-[var(--stamp-warm)] transition hover:-translate-y-0.5 hover:bg-amber-500/15"
+							className={
+								IS_DEMO_BUILD
+									? "inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
+									: "inline-flex items-center gap-2 rounded-full border border-dashed border-[var(--stamp-warm)]/60 bg-amber-500/10 px-5 py-3 text-sm font-semibold text-[var(--stamp-warm)] transition hover:-translate-y-0.5 hover:bg-amber-500/15"
+							}
 						>
 							<Sparkles className="h-4 w-4" />
-							Try it out (no sign-up)
+							{IS_DEMO_BUILD ? "Try it out" : "Try it out (no sign-up)"}
 						</Link>
 					</div>
 				</ReceiptPaper>

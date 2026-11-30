@@ -19,53 +19,89 @@ const dirname =
 		: path.dirname(fileURLToPath(import.meta.url));
 
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
-const config = defineConfig({
-	resolve: {
-		tsconfigPaths: true,
-	},
-	plugins: [
-		devtools(),
-		paraglideVitePlugin({
-			project: "./project.inlang",
-			outdir: "./src/paraglide",
-			strategy: ["url", "baseLocale"],
-		}),
-		cloudflare({
-			viteEnvironment: {
-				name: "ssr",
-			},
-		}),
-		neon,
-		tailwindcss(),
-		tanstackStart(),
-		viteReact(),
-	],
-	test: {
-		projects: [
-			{
-				extends: true,
-				plugins: [
-					// The plugin will run tests for the stories defined in your Storybook config
-					// See options at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest
-					storybookTest({
-						configDir: path.join(dirname, ".storybook"),
-					}),
-				],
-				test: {
-					name: "storybook",
-					browser: {
-						enabled: true,
-						headless: true,
-						provider: playwright({}),
-						instances: [
-							{
-								browser: "chromium",
+const config = defineConfig(({ mode }) => {
+	// `vite build --mode demo` (pnpm build:demo): a static, frontend-only bundle
+	// that runs purely on the in-browser /try sandbox. No Cloudflare worker, no
+	// Neon database; the app is prerendered to a single SPA shell (index.html).
+	//
+	// TanStack Start prerenders the shell by reloading this config in the same
+	// process without the mode, so the choice is carried in an env variable.
+	const isDemo = mode === "demo" || process.env.PEER_BORROW_DEMO_BUILD === "1";
+	if (isDemo) {
+		process.env.PEER_BORROW_DEMO_BUILD = "1";
+	}
+
+	return {
+		resolve: {
+			tsconfigPaths: true,
+		},
+		// Keep the demo bundle out of dist/, which belongs to the real build.
+		environments: isDemo
+			? {
+					client: { build: { outDir: "dist-demo" } },
+					ssr: { build: { outDir: ".temp/demo-build/server" } },
+				}
+			: undefined,
+		define: {
+			"import.meta.env.VITE_DEMO_ONLY": JSON.stringify(isDemo ? "true" : ""),
+		},
+		plugins: [
+			devtools(),
+			paraglideVitePlugin({
+				project: "./project.inlang",
+				outdir: "./src/paraglide",
+				strategy: ["url", "baseLocale"],
+			}),
+			...(isDemo
+				? []
+				: [
+						cloudflare({
+							viteEnvironment: {
+								name: "ssr",
 							},
-						],
+						}),
+						neon,
+					]),
+			tailwindcss(),
+			tanstackStart(
+				isDemo
+					? {
+							spa: {
+								enabled: true,
+								prerender: { outputPath: "/index.html" },
+							},
+						}
+					: undefined,
+			),
+			viteReact(),
+		],
+		test: {
+			projects: [
+				{
+					extends: true,
+					plugins: [
+						// The plugin will run tests for the stories defined in your Storybook config
+						// See options at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest
+						storybookTest({
+							configDir: path.join(dirname, ".storybook"),
+						}),
+					],
+					test: {
+						name: "storybook",
+						browser: {
+							enabled: true,
+							headless: true,
+							provider: playwright({}),
+							instances: [
+								{
+									browser: "chromium",
+								},
+							],
+						},
 					},
 				},
-			},
-		],
-	},
+			],
+		},
+	};
 });
 export default config;

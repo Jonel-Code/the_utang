@@ -15,6 +15,7 @@ import {
 	resolvePostAuthDestination,
 	validateAuthSearch,
 } from "#/lib/authRedirect.ts";
+import { redirectToSandboxInDemoBuild } from "#/lib/demoBuild.ts";
 import { getCachedSession, setCachedSession } from "#/lib/sessionCache.ts";
 import { getAuthConfigFn, getSessionFn, loginFn } from "#/server/index.ts";
 
@@ -23,6 +24,7 @@ export type LoginSearch = AuthRedirectSearch;
 export const Route = createFileRoute("/login")({
 	validateSearch: validateAuthSearch,
 	beforeLoad: async ({ search }) => {
+		redirectToSandboxInDemoBuild();
 		const { user } = await getCachedSession(() => getSessionFn());
 		if (user) {
 			throw redirect({ href: resolvePostAuthDestination(search) });

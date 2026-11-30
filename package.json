@@ -10,6 +10,8 @@
     "dev": "vite dev --port 3000",
     "generate-routes": "vite build",
     "build": "vite build",
+    "build:demo": "vite build --mode demo && node scripts/demo-finalize.mjs",
+    "preview:demo": "node scripts/demo-preview.mjs",
     "preview": "vite preview",
     "format": "biome format",
     "lint": "biome lint",
