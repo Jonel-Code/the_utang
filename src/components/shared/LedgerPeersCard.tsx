@@ -432,9 +432,10 @@ export function LedgerPeersCard({
 
 				<div
 					className={cn(
-						"space-y-3",
-						presentation === "sheet" &&
-							"min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5",
+						"paper-scroll space-y-3 overflow-y-auto overscroll-contain pr-2",
+						presentation === "sheet"
+							? "min-h-0 flex-1"
+							: "max-h-[min(70dvh,34rem)]",
 					)}
 				>
 					{activeTab === "friends" ? (
