@@ -56,6 +56,68 @@ export interface LedgerHistoryEntry {
 	runningBalance?: number;
 }
 
+export interface LedgerPeer {
+	id: string;
+	connectionId: string;
+	name: string;
+	handle: string;
+	displayName: string;
+	nickname?: string | null;
+	avatarUrl?: string | null;
+	/** Positive = they owe you, negative = you owe them, 0 = all even */
+	netBalance: number;
+	totalCredits?: number;
+	totalBorrowed?: number;
+	openTabCount?: number;
+	connectedAt?: string;
+}
+
+export interface LedgerPeerRequest {
+	connectionId: string;
+	peerId: string;
+	name: string;
+	handle: string;
+	direction: LedgerRequestDirection;
+	createdAt: string;
+}
+
+export interface LedgerPeerInvite {
+	id: string;
+	inviteeLabel?: string | null;
+	expiresAt: string;
+	status: "pending" | "accepted" | "revoked" | "expired";
+	expired?: boolean;
+}
+
+export interface LedgerBlockedPeer {
+	connectionId: string;
+	peerId: string;
+	name: string;
+	handle: string;
+	blockedAt?: string;
+}
+
+export type LedgerPeerSearchRelationship =
+	| "none"
+	| "accepted"
+	| "pending_in"
+	| "pending_out";
+
+export interface LedgerPeerSearchResult {
+	id: string;
+	name: string;
+	handle: string;
+	relationship: LedgerPeerSearchRelationship;
+	connectionId?: string | null;
+}
+
+export interface LedgerGeneratedInvite {
+	id: string;
+	url: string;
+	inviteeLabel?: string | null;
+	expiresAt?: string;
+}
+
 export interface EntryPaymentProgress {
 	totalAmount: number;
 	/** Confirmed/verified payments and offsets only */

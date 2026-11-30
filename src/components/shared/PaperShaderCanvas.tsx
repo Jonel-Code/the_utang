@@ -9,7 +9,7 @@ import {
 const useIsomorphicLayoutEffect =
 	typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
-export type PaperStyle = "receipt" | "sticky" | "notebook";
+export type PaperStyle = "receipt" | "sticky" | "notebook" | "yellowpages";
 export type PaperShaderReadyMode = "webgl" | "fallback";
 
 export interface PaperShaderCanvasProps {
@@ -84,6 +84,17 @@ const LIGHT_PALETTES: Record<PaperStyle, PaperPalette> = {
 		shadow: new THREE.Color("#473926"),
 		shadowAlpha: 0.13,
 	},
+	yellowpages: {
+		base: new THREE.Color("#f2da7d"),
+		fiber: new THREE.Color("#e2c052"),
+		deckle: new THREE.Color("#fbf0c2"),
+		glow: new THREE.Color("#f9e9a6"),
+		edge: new THREE.Color("#947a2f"),
+		rule: new THREE.Color("#b3994d"),
+		margin: new THREE.Color("#b3994d"),
+		shadow: new THREE.Color("#4d3c16"),
+		shadowAlpha: 0.16,
+	},
 };
 
 const DARK_PALETTES: Record<PaperStyle, PaperPalette> = {
@@ -122,6 +133,18 @@ const DARK_PALETTES: Record<PaperStyle, PaperPalette> = {
 		margin: new THREE.Color("#d67c6e"),
 		shadow: new THREE.Color("#070a0f"),
 		shadowAlpha: 0.42,
+	},
+	// Weathered vintage dark-ochre Yellow Pages newsprint
+	yellowpages: {
+		base: new THREE.Color("#54431b"),
+		fiber: new THREE.Color("#6d5724"),
+		deckle: new THREE.Color("#987b38"),
+		glow: new THREE.Color("#7c642b"),
+		edge: new THREE.Color("#b5974e"),
+		rule: new THREE.Color("#8f763c"),
+		margin: new THREE.Color("#8f763c"),
+		shadow: new THREE.Color("#080704"),
+		shadowAlpha: 0.44,
 	},
 };
 

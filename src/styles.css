@@ -44,6 +44,12 @@
   --stamp-green: #387a57;
   --stamp-warm: #b96436;
   --desk-bg: #efe9dc;
+  --yp-ink: #271d0c;
+  --yp-muted: #57451f;
+  --yp-rule: rgba(39, 29, 12, 0.36);
+  --yp-ring: #f2da7d;
+  --yp-credit: #185735;
+  --yp-borrow: #8f3914;
 
   --background: oklch(1 0 0);
   --foreground: oklch(0.141 0.005 285.823);
@@ -118,6 +124,12 @@
   --stamp-green: #74efb4;
   --stamp-warm: #ffb387;
   --desk-bg: #171a20;
+  --yp-ink: #fdf3d7;
+  --yp-muted: #dfd0a6;
+  --yp-rule: rgba(253, 243, 215, 0.34);
+  --yp-ring: #54431b;
+  --yp-credit: #8ff2be;
+  --yp-borrow: #ffc296;
 
   --background: oklch(0.141 0.005 285.823);
   --foreground: oklch(0.985 0 0);
@@ -360,6 +372,14 @@ a {
   animation: modal-pop 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+.sheet-slide-up {
+  animation: sheet-slide-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sheet-backdrop-in {
+  animation: sheet-backdrop-in 180ms ease-out both;
+}
+
 .page-stage {
   animation: page-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -428,8 +448,30 @@ a {
   }
 }
 
+@keyframes sheet-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes sheet-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .modal-pop,
+  .sheet-slide-up,
+  .sheet-backdrop-in,
   .page-stage {
     animation: none;
   }
@@ -540,6 +582,118 @@ a {
 
 .notebook-sheet {
   background-color: var(--notebook-paper);
+}
+
+.yellowpages-sheet {
+  background-color: #f2da7d;
+  background-image:
+    radial-gradient(110% 75% at 15% 0%, rgba(255, 248, 212, 0.42), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(164, 134, 46, 0.14) 100%);
+  border: 1px solid rgba(148, 122, 47, 0.52);
+}
+
+.dark .yellowpages-sheet {
+  background-color: #54431b;
+  background-image:
+    radial-gradient(110% 75% at 15% 0%, rgba(242, 214, 128, 0.1), transparent 62%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(0, 0, 0, 0.18) 100%);
+  border: 1px solid rgba(181, 151, 78, 0.45);
+}
+
+/* Vintage letterpress calling-card cardstock */
+.calling-card {
+  position: relative;
+  background-color: var(--paper);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(139, 123, 102, 0.05) 100%
+  );
+  border: 1px solid var(--paper-border-strong);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.6) inset,
+    0 2px 0 var(--paper-border),
+    0 4px 10px var(--paper-shadow);
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.dark .calling-card {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 246, 228, 0.04) 0%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset,
+    0 2px 0 rgba(0, 0, 0, 0.35),
+    0 5px 12px rgba(0, 0, 0, 0.4);
+}
+
+.calling-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in oklab, var(--paper-ink) 45%, transparent);
+}
+
+.calling-card-frame {
+  border: 1px solid color-mix(in oklab, var(--paper-border-strong) 72%, transparent);
+}
+
+.calling-card-active {
+  background-color: color-mix(in oklab, var(--stamp-green) 11%, var(--paper));
+  background-image:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in oklab, var(--stamp-green) 16%, transparent),
+      transparent 65%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.24) 0%,
+      color-mix(in oklab, var(--stamp-green) 6%, transparent) 100%
+    );
+  border-color: var(--stamp-green);
+  box-shadow:
+    inset 4px 0 0 var(--stamp-green),
+    0 0 0 1px color-mix(in oklab, var(--stamp-green) 35%, transparent),
+    0 3px 0 color-mix(in oklab, var(--stamp-green) 32%, transparent),
+    0 8px 18px var(--paper-shadow);
+  transform: translateY(-1px);
+}
+
+.dark .calling-card-active {
+  background-color: color-mix(in oklab, var(--stamp-green) 15%, var(--paper));
+  background-image:
+    radial-gradient(
+      120% 90% at 0% 0%,
+      color-mix(in oklab, var(--stamp-green) 20%, transparent),
+      transparent 65%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.04) 0%,
+      rgba(0, 0, 0, 0.12) 100%
+    );
+  box-shadow:
+    inset 4px 0 0 var(--stamp-green),
+    0 0 0 1px color-mix(in oklab, var(--stamp-green) 42%, transparent),
+    0 3px 0 color-mix(in oklab, var(--stamp-green) 26%, transparent),
+    0 10px 22px rgba(0, 0, 0, 0.45);
+}
+
+.calling-card-active:hover {
+  border-color: var(--stamp-green);
+}
+
+.calling-card-frame-active {
+  border-color: color-mix(in oklab, var(--stamp-green) 58%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .calling-card,
+  .calling-card-active {
+    transition: none;
+    transform: none;
+  }
 }
 
 /* Chisel-tip highlighter marker strokes */

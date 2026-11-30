@@ -29,7 +29,7 @@ export interface AppToast {
  */
 export type ActiveDialog =
 	| { kind: "none" }
-	| { kind: "new-entry" }
+	| { kind: "new-entry"; defaultPeerId?: string }
 	| { kind: "connect-peer" }
 	| { kind: "entry-detail"; entry: LedgerHistoryEntry };
 
@@ -49,6 +49,7 @@ export interface RecordPaymentPayload {
 
 export interface LedgerScreenState {
 	overview: LedgerOverviewData;
+	selectedPeerId: string | null;
 	activeDialog: ActiveDialog;
 	isDialogSubmitting: boolean;
 	isRouteLoading: boolean;
@@ -115,6 +116,7 @@ export class LedgerScreenStore {
 
 	private readonly gateway: LedgerScreenGateway;
 	private onSignedOut?: () => void;
+	private onOverviewCommitted?: () => void | Promise<void>;
 	private readonly bufferedActions = new Map<string, BufferedActionResult>();
 	private toastTimer: ReturnType<typeof setTimeout> | null = null;
 	private lastSyncedOverview: LedgerOverviewData;
@@ -126,6 +128,7 @@ export class LedgerScreenStore {
 
 		this.store = createControllerStore<LedgerScreenState>({
 			overview: options.initialOverview,
+			selectedPeerId: null,
 			activeDialog: { kind: "none" },
 			isDialogSubmitting: false,
 			isRouteLoading: options.isRouteLoading ?? false,
@@ -173,6 +176,12 @@ export class LedgerScreenStore {
 		this.onSignedOut = handler;
 	}
 
+	setOverviewCommittedHandler(
+		handler: (() => void | Promise<void>) | undefined,
+	): void {
+		this.onOverviewCommitted = handler;
+	}
+
 	setRouteLoading(isRouteLoading: boolean): void {
 		this.store.setState({ isRouteLoading });
 	}
@@ -182,8 +191,9 @@ export class LedgerScreenStore {
 		if (Object.is(this.lastSyncedOverview, nextOverview)) return;
 		this.lastSyncedOverview = nextOverview;
 		this.bufferedActions.clear();
-		this.commitOverview(nextOverview);
+		this.commitOverview(nextOverview, { notifyPeers: false });
 		this.store.setState({
+			selectedPeerId: null,
 			activeNetworkLabel: null,
 			activeDialog: { kind: "none" },
 		});
@@ -212,10 +222,16 @@ export class LedgerScreenStore {
 		}
 	};
 
-	// ---- Dialog state-machine commands ----
+	// ---- Peer focus & dialog state-machine commands ----
 
-	readonly openNewEntry = (): void => {
-		this.store.setState({ activeDialog: { kind: "new-entry" } });
+	readonly selectPeer = (peerId: string | null): void => {
+		this.store.setState({ selectedPeerId: peerId });
+	};
+
+	readonly openNewEntry = (defaultPeerId?: string): void => {
+		this.store.setState({
+			activeDialog: { kind: "new-entry", defaultPeerId },
+		});
 	};
 
 	readonly openConnectPeer = (): void => {
@@ -254,7 +270,10 @@ export class LedgerScreenStore {
 			await this.gateway.logout();
 			this.bufferedActions.clear();
 			this.desk.reset();
-			this.store.setState({ activeDialog: { kind: "none" } });
+			this.store.setState({
+				selectedPeerId: null,
+				activeDialog: { kind: "none" },
+			});
 			this.onSignedOut?.();
 		} catch (err) {
 			this.showToast(
@@ -270,7 +289,7 @@ export class LedgerScreenStore {
 		this.store.setState({ activeNetworkLabel: "Refreshing ledger…" });
 		try {
 			const freshOverview = await this.gateway.getOverview();
-			this.commitOverview(freshOverview);
+			this.commitOverview(freshOverview, { notifyPeers: false });
 		} catch (err) {
 			this.showToast(
 				"error",
@@ -421,14 +440,31 @@ export class LedgerScreenStore {
 		);
 	}
 
-	private commitOverview(next: LedgerOverviewData): void {
-		this.store.setState({ overview: next });
+	private commitOverview(
+		next: LedgerOverviewData,
+		options?: { notifyPeers?: boolean },
+	): void {
+		const currentSelectedPeerId = this.state.selectedPeerId;
+		const stillExists =
+			currentSelectedPeerId !== null &&
+			next.users.some((u) => u.id === currentSelectedPeerId);
+		this.store.setState({
+			overview: next,
+			...(currentSelectedPeerId !== null && !stillExists
+				? { selectedPeerId: null }
+				: {}),
+		});
 		this.desk.syncData({
 			totalCredits: next.totalCredits,
 			totalBorrowed: next.totalBorrowed,
 			pendingRequests: next.pendingRequests,
 			history: next.history,
 		});
+		if (options?.notifyPeers !== false && this.onOverviewCommitted) {
+			void Promise.resolve(this.onOverviewCommitted()).catch(() => {
+				// Ignore background peer balance refresh errors after primary commit
+			});
+		}
 	}
 
 	private setDialogSubmitting(

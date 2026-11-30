@@ -43,6 +43,12 @@ export {
 	type LedgerHistoryListProps,
 } from "./LedgerHistoryList";
 export {
+	LedgerPeersCard,
+	type LedgerPeersCardProps,
+	type LedgerPeersPresentation,
+	type LedgerPeersTab,
+} from "./LedgerPeersCard";
+export {
 	LedgerSummaryCard,
 	type LedgerSummaryCardProps,
 	type SummaryBucket,
@@ -60,10 +66,17 @@ export {
 	getFriendAvatarTone,
 	getInitials,
 	getSignedAmountForEntry,
+	type LedgerBlockedPeer,
 	type LedgerEntryStatus,
 	type LedgerEntryType,
+	type LedgerGeneratedInvite,
 	type LedgerHistoryEntry,
 	type LedgerPartialPayment,
+	type LedgerPeer,
+	type LedgerPeerInvite,
+	type LedgerPeerRequest,
+	type LedgerPeerSearchRelationship,
+	type LedgerPeerSearchResult,
 	type LedgerRequestDirection,
 	type LedgerRequestStatus,
 	type LedgerUpdateRequest,

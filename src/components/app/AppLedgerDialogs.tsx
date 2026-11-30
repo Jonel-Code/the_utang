@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ConnectPeerDialog } from "#/components/peers";
+import { ConnectPeerDialog, usePeerManager } from "#/components/peers";
 import { EntryDetailDialog } from "./EntryDetailDialog";
 import {
 	useLedgerScreen,
@@ -13,6 +13,7 @@ import { NewEntryDialog } from "./NewEntryDialog";
  */
 export function AppLedgerDialogs() {
 	const screen = useLedgerScreen();
+	const peerManager = usePeerManager();
 	const { activeUser, users, openLoans, isDialogSubmitting, activeDialog } =
 		useLedgerScreenShallow((s) => ({
 			activeUser: s.overview.activeUser,
@@ -34,6 +35,11 @@ export function AppLedgerDialogs() {
 				activeUser={activeUser}
 				friends={friends}
 				openLoans={openLoans}
+				defaultFriendId={
+					activeDialog.kind === "new-entry"
+						? activeDialog.defaultPeerId
+						: undefined
+				}
 				isSubmitting={isDialogSubmitting}
 				onClose={screen.closeDialog}
 				onOpenConnectPeer={screen.openConnectPeer}
@@ -43,7 +49,9 @@ export function AppLedgerDialogs() {
 			<ConnectPeerDialog
 				open={activeDialog.kind === "connect-peer"}
 				onClose={screen.closeDialog}
-				onPeersChanged={screen.refreshOverview}
+				onPeersChanged={async () => {
+					await Promise.all([screen.refreshOverview(), peerManager.refresh()]);
+				}}
 				showDirectoryLink
 			/>
 

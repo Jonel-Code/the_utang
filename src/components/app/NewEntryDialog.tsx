@@ -15,6 +15,8 @@ export interface NewEntryDialogProps {
 	activeUser: LedgerUserSummary;
 	friends: LedgerUserSummary[];
 	openLoans: OpenLoanItem[];
+	/** Optional pre-selected friend id when launched from a peer card/strip */
+	defaultFriendId?: string;
 	isSubmitting?: boolean;
 	onClose: () => void;
 	onOpenConnectPeer: () => void;
@@ -42,13 +44,16 @@ export function NewEntryDialog({
 	activeUser,
 	friends,
 	openLoans,
+	defaultFriendId,
 	isSubmitting = false,
 	onClose,
 	onOpenConnectPeer,
 	onSubmit,
 }: NewEntryDialogProps) {
 	const [type, setType] = useState<LedgerEntryType>("credit");
-	const [toUserId, setToUserId] = useState<string>(friends[0]?.id ?? "");
+	const [toUserId, setToUserId] = useState<string>(
+		defaultFriendId ?? friends[0]?.id ?? "",
+	);
 	const [selectedContractId, setSelectedContractId] = useState<string>("");
 	const [amountText, setAmountText] = useState("");
 	const [note, setNote] = useState("");
@@ -57,10 +62,14 @@ export function NewEntryDialog({
 	useEffect(() => {
 		if (!open) return;
 		setError(null);
+		if (defaultFriendId && friends.some((f) => f.id === defaultFriendId)) {
+			setToUserId(defaultFriendId);
+			return;
+		}
 		if (!toUserId || !friends.some((f) => f.id === toUserId)) {
 			setToUserId(friends[0]?.id ?? "");
 		}
-	}, [open, friends, toUserId]);
+	}, [open, friends, toUserId, defaultFriendId]);
 
 	// Open loans where activeUser owes the selected friend (ideal targets for "I paid back")
 	const matchingBorrowedLoans = useMemo(

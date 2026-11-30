@@ -45,6 +45,54 @@ export function AppDeskHeader() {
 				</Link>
 
 				<div className="flex flex-wrap items-center gap-1.5">
+					<div
+						className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs shadow-2xs transition-opacity ${
+							isRouteLoading ? "opacity-75" : ""
+						}`}
+					>
+						{isRouteLoading ? (
+							<Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--stamp-green)]" />
+						) : null}
+						<span className="font-semibold text-[var(--paper-ink)]">
+							{activeUser.name}
+						</span>
+						<span className="text-[var(--paper-muted)]">
+							@{activeUser.handle}
+						</span>
+					</div>
+
+					<button
+						type="button"
+						disabled={isDeskLoading}
+						onClick={() => void screen.signOut()}
+						aria-label="Sign out"
+						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-muted)] shadow-2xs transition hover:-translate-y-0.5 hover:text-[var(--paper-ink)] disabled:opacity-55"
+					>
+						<LogOut className="h-3.5 w-3.5" />
+						<span>Sign out</span>
+					</button>
+
+					<button
+						type="button"
+						onClick={screen.toggleTheme}
+						aria-label={isDark ? "Switch to light desk" : "Switch to dark desk"}
+						className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] text-[var(--paper-ink)] shadow-2xs transition hover:-translate-y-0.5"
+					>
+						{isDark ? (
+							<Sun className="h-3.5 w-3.5" />
+						) : (
+							<Moon className="h-3.5 w-3.5" />
+						)}
+					</button>
+				</div>
+			</div>
+
+			<div className="flex flex-wrap items-end justify-between gap-3">
+				<h1 className="hand-display text-4xl leading-none font-bold tracking-tight text-[var(--paper-ink)]">
+					With friends
+				</h1>
+
+				<div className="flex flex-wrap items-center gap-2">
 					<Link
 						to="/app/peers"
 						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-ink)] shadow-2xs transition hover:-translate-y-0.5"
@@ -75,54 +123,6 @@ export function AppDeskHeader() {
 					>
 						<UserPlus className="h-3.5 w-3.5" />
 						<span>Connect peer</span>
-					</button>
-
-					<button
-						type="button"
-						onClick={screen.toggleTheme}
-						aria-label={isDark ? "Switch to light desk" : "Switch to dark desk"}
-						className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] text-[var(--paper-ink)] shadow-2xs transition hover:-translate-y-0.5"
-					>
-						{isDark ? (
-							<Sun className="h-3.5 w-3.5" />
-						) : (
-							<Moon className="h-3.5 w-3.5" />
-						)}
-					</button>
-				</div>
-			</div>
-
-			<div className="flex flex-wrap items-end justify-between gap-3">
-				<h1 className="hand-display text-4xl leading-none font-bold tracking-tight text-[var(--paper-ink)]">
-					With friends
-				</h1>
-
-				<div className="flex flex-wrap items-center gap-2">
-					<div
-						className={`inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs shadow-2xs transition-opacity ${
-							isRouteLoading ? "opacity-75" : ""
-						}`}
-					>
-						{isRouteLoading ? (
-							<Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--stamp-green)]" />
-						) : null}
-						<span className="font-semibold text-[var(--paper-ink)]">
-							{activeUser.name}
-						</span>
-						<span className="text-[var(--paper-muted)]">
-							@{activeUser.handle}
-						</span>
-					</div>
-
-					<button
-						type="button"
-						disabled={isDeskLoading}
-						onClick={() => void screen.signOut()}
-						aria-label="Sign out"
-						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-muted)] shadow-2xs transition hover:-translate-y-0.5 hover:text-[var(--paper-ink)] disabled:opacity-55"
-					>
-						<LogOut className="h-3.5 w-3.5" />
-						<span>Sign out</span>
 					</button>
 				</div>
 			</div>

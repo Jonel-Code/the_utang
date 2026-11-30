@@ -1,4 +1,5 @@
 import { CheckCircle2, Loader2 } from "lucide-react";
+import { usePeerManagerShallow } from "#/components/peers";
 import { useLedgerScreenShallow } from "./LedgerScreenProvider";
 
 /**
@@ -6,13 +7,20 @@ import { useLedgerScreenShallow } from "./LedgerScreenProvider";
  * Subscribes only to loading/toast state slices — zero props required.
  */
 export function AppStatusBar() {
-	const { isDeskLoading, activeNetworkLabel, toast } = useLedgerScreenShallow(
+	const { isRouteLoading, screenNetworkLabel, toast } = useLedgerScreenShallow(
 		(s) => ({
-			isDeskLoading: s.isRouteLoading || s.activeNetworkLabel !== null,
-			activeNetworkLabel: s.activeNetworkLabel,
+			isRouteLoading: s.isRouteLoading,
+			screenNetworkLabel: s.activeNetworkLabel,
 			toast: s.toast,
 		}),
 	);
+
+	const { peerNetworkLabel } = usePeerManagerShallow((s) => ({
+		peerNetworkLabel: s.activeNetworkLabel,
+	}));
+
+	const activeNetworkLabel = screenNetworkLabel ?? peerNetworkLabel;
+	const isDeskLoading = isRouteLoading || activeNetworkLabel !== null;
 
 	return (
 		<>

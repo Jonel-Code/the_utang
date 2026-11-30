@@ -1,6 +1,7 @@
 export { AppDeskHeader } from "./AppDeskHeader";
 export { AppLedgerDesk } from "./AppLedgerDesk";
 export { AppLedgerDialogs } from "./AppLedgerDialogs";
+export { AppLedgerPeers } from "./AppLedgerPeers";
 export { AppStatusBar } from "./AppStatusBar";
 export {
 	EntryDetailDialog,

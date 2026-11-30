@@ -14,17 +14,23 @@ import {
 } from "#/components/app";
 import { LedgerPageSkeleton } from "#/components/app/RouteSkeletons";
 import { clearCachedSession } from "#/lib/sessionCache.ts";
-import { getLedgerOverviewFn } from "#/server/index.ts";
+import { getLedgerOverviewFn, listPeersFn } from "#/server/index.ts";
 
 export const Route = createFileRoute("/app/")({
 	staleTime: 0,
-	loader: () => getLedgerOverviewFn(),
+	loader: async () => {
+		const [ledger, peers] = await Promise.all([
+			getLedgerOverviewFn(),
+			listPeersFn(),
+		]);
+		return { ledger, peers };
+	},
 	pendingComponent: LedgerPageSkeleton,
 	component: AppLedgerPage,
 });
 
 function AppLedgerPage() {
-	const loaderData = Route.useLoaderData();
+	const { ledger, peers } = Route.useLoaderData();
 	const router = useRouter();
 	const navigate = useNavigate();
 	const isRouteLoading = useRouterState({ select: (s) => s.isLoading });
@@ -37,7 +43,8 @@ function AppLedgerPage() {
 
 	return (
 		<LedgerScreenProvider
-			loaderData={loaderData}
+			loaderData={ledger}
+			peerLoaderData={peers}
 			isRouteLoading={isRouteLoading}
 			onSignedOut={handleSignedOut}
 		>

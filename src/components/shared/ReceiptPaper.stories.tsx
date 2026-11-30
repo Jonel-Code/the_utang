@@ -18,7 +18,7 @@ const meta = {
 	argTypes: {
 		paperStyle: {
 			control: "inline-radio",
-			options: ["receipt", "sticky", "notebook"],
+			options: ["receipt", "sticky", "notebook", "yellowpages"],
 		},
 		enableShader: { control: "boolean" },
 		tornBottom: { control: "boolean" },
@@ -99,5 +99,15 @@ export const RippedBottomEdge: Story = {
 		paperStyle: "receipt",
 		tornTop: false,
 		tornBottom: true,
+	},
+};
+
+export const YellowPagesStrip: Story = {
+	args: {
+		paperStyle: "yellowpages",
+		tornTop: true,
+		tornBottom: true,
+		tearRoughness: 1.25,
+		grainStrength: 0.14,
 	},
 };

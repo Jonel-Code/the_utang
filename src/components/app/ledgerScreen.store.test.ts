@@ -235,3 +235,43 @@ test("LedgerScreenStore refreshes overview and syncs fresh loader payloads clean
 
 	screen.dispose();
 });
+
+test("LedgerScreenStore tracks selectedPeerId, pre-fills new-entry dialog, and notifies peer refresh on commit", async () => {
+	const initial = makeOverview();
+	let peerRefreshCount = 0;
+
+	const screen = createLedgerScreenStore({
+		initialOverview: initial,
+		gateway: createFakeGateway({
+			createRequest: async () => ({
+				overview: makeOverview({ users: [USER_ALEX] }),
+				transaction: { id: "req-new" },
+			}),
+		}),
+	});
+
+	screen.setOverviewCommittedHandler(() => {
+		peerRefreshCount += 1;
+	});
+
+	screen.selectPeer(USER_MAYA.id);
+	assert.equal(screen.state.selectedPeerId, USER_MAYA.id);
+
+	screen.openNewEntry(USER_MAYA.id);
+	assert.deepEqual(screen.state.activeDialog, {
+		kind: "new-entry",
+		defaultPeerId: USER_MAYA.id,
+	});
+
+	// Creating an entry commits overview, triggers peer refresh, and clears stale selectedPeerId if peer disappeared
+	await screen.createEntry({
+		toUserId: USER_MAYA.id,
+		type: "credit",
+		amount: 25,
+		note: "Coffee",
+	});
+	assert.equal(peerRefreshCount, 1);
+	assert.equal(screen.state.selectedPeerId, null);
+
+	screen.dispose();
+});

@@ -87,8 +87,10 @@ export function ReceiptPaper({
 	const isPaperReady = !enableShader || shaderMode !== "pending";
 	const useCssPaper = !enableShader || shaderMode === "fallback";
 
-	const effectiveTornBottom = paperStyle === "receipt" ? tornBottom : false;
-	const effectiveTornTop = paperStyle === "receipt" ? tornTop : false;
+	const isTearablePaper =
+		paperStyle === "receipt" || paperStyle === "yellowpages";
+	const effectiveTornBottom = isTearablePaper ? tornBottom : false;
+	const effectiveTornTop = isTearablePaper ? tornTop : false;
 	const bleed =
 		paperStyle === "sticky"
 			? STICKY_BLEED
@@ -117,6 +119,7 @@ export function ReceiptPaper({
 					useCssPaper && "receipt-sheet",
 					useCssPaper && paperStyle === "sticky" && "sticky-sheet",
 					useCssPaper && paperStyle === "notebook" && "notebook-sheet",
+					useCssPaper && paperStyle === "yellowpages" && "yellowpages-sheet",
 				)}
 			>
 				{enableShader ? (

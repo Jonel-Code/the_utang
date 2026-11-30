@@ -6,11 +6,17 @@ import {
 	useState,
 } from "react";
 import {
+	EMPTY_PEER_OVERVIEW,
+	PeerManagerProvider,
+	usePeerManager,
+} from "#/components/peers";
+import {
 	LedgerDeskProvider,
 	shallowEqual,
 	useStoreSelector,
 } from "#/components/shared";
 import type { LedgerOverviewData } from "#/server/services/ledger.service";
+import type { PeerOverviewData } from "#/server/services/peer.service";
 import {
 	defaultLedgerScreenGateway,
 	type LedgerScreenGateway,
@@ -25,23 +31,41 @@ const LedgerScreenContext = createContext<LedgerScreenStore | null>(null);
 
 export interface LedgerScreenProviderProps {
 	loaderData: LedgerOverviewData;
+	peerLoaderData?: PeerOverviewData;
 	isRouteLoading: boolean;
 	onSignedOut: () => void;
 	gateway?: LedgerScreenGateway;
 	children: ReactNode;
 }
 
+function PeerOverviewSyncBridge() {
+	const screen = useLedgerScreen();
+	const peerManager = usePeerManager();
+
+	useEffect(() => {
+		screen.setOverviewCommittedHandler(async () => {
+			await peerManager.refresh();
+		});
+		return () => {
+			screen.setOverviewCommittedHandler(undefined);
+		};
+	}, [screen, peerManager]);
+
+	return null;
+}
+
 /**
  * Scoped Store Provider (Context DI + `useSyncExternalStore` selector pattern).
  *
  * Injects ONE stable `LedgerScreenStore` instance + its `LedgerDeskController`
- * for the lifetime of the `/app/` screen:
+ * and `PeerManagerProvider` for the lifetime of the `/app/` screen:
  * - Context value never changes → zero cascading context re-renders
  * - Child sections subscribe only to their own slice via `useLedgerScreenSelector`
  * - Shared widgets inside automatically bind via `<LedgerDeskProvider>`
  */
 export function LedgerScreenProvider({
 	loaderData,
+	peerLoaderData = EMPTY_PEER_OVERVIEW,
 	isRouteLoading,
 	onSignedOut,
 	gateway = defaultLedgerScreenGateway,
@@ -77,7 +101,13 @@ export function LedgerScreenProvider({
 	return (
 		<LedgerScreenContext.Provider value={screen}>
 			<LedgerDeskProvider controller={screen.desk}>
-				{children}
+				<PeerManagerProvider
+					loaderData={peerLoaderData}
+					onPeersChanged={screen.refreshOverview}
+				>
+					<PeerOverviewSyncBridge />
+					{children}
+				</PeerManagerProvider>
 			</LedgerDeskProvider>
 		</LedgerScreenContext.Provider>
 	);
