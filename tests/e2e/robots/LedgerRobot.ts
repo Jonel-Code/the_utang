@@ -60,7 +60,9 @@ export class LedgerRobot {
 	}
 
 	async openNewSlipDialog() {
-		await this.page.getByRole("button", { name: /new slip/i }).click();
+		await this.summaryCard()
+			.getByRole("button", { name: /new note/i })
+			.click();
 		await expect(this.newSlipDialog()).toBeVisible();
 	}
 

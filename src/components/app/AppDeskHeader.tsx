@@ -4,7 +4,6 @@ import {
 	Loader2,
 	LogOut,
 	Moon,
-	Plus,
 	Sun,
 	UserPlus,
 	Users,
@@ -76,16 +75,6 @@ export function AppDeskHeader() {
 					>
 						<UserPlus className="h-3.5 w-3.5" />
 						<span>Connect peer</span>
-					</button>
-
-					<button
-						type="button"
-						disabled={isDeskLoading}
-						onClick={screen.openNewEntry}
-						className="inline-flex items-center gap-1 rounded-full bg-[var(--paper-ink)] px-3.5 py-1.5 text-xs font-semibold text-[var(--paper)] shadow-2xs transition hover:-translate-y-0.5 hover:opacity-95 disabled:opacity-55"
-					>
-						<Plus className="h-3.5 w-3.5" />
-						New slip
 					</button>
 
 					<button
