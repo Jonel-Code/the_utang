@@ -5,7 +5,11 @@ import {
 	useEffect,
 	useState,
 } from "react";
-import { shallowEqual, useStoreSelector } from "#/components/shared";
+import {
+	shallowEqual,
+	useAppRoutes,
+	useStoreSelector,
+} from "#/components/shared";
 import type { PeerOverviewData } from "#/server/services/peer.service";
 import {
 	defaultPeerManagerGateway,
@@ -36,10 +40,12 @@ export function PeerManagerProvider({
 	onPeersChanged,
 	children,
 }: PeerManagerProviderProps) {
+	const { inviteBasePath } = useAppRoutes();
 	const [manager] = useState(() =>
 		createPeerManagerStore({
 			initialOverview: loaderData,
 			gateway,
+			inviteBasePath,
 			onPeersChanged,
 		}),
 	);

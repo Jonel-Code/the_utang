@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
 	EMPTY_PEER_OVERVIEW,
+	type PeerManagerGateway,
 	PeerManagerProvider,
 	usePeerManager,
 } from "#/components/peers";
@@ -35,6 +36,7 @@ export interface LedgerScreenProviderProps {
 	isRouteLoading: boolean;
 	onSignedOut: () => void;
 	gateway?: LedgerScreenGateway;
+	peerGateway?: PeerManagerGateway;
 	children: ReactNode;
 }
 
@@ -78,6 +80,7 @@ export function LedgerScreenProvider({
 	isRouteLoading,
 	onSignedOut,
 	gateway = defaultLedgerScreenGateway,
+	peerGateway,
 	children,
 }: LedgerScreenProviderProps) {
 	const [screen] = useState(() =>
@@ -114,6 +117,7 @@ export function LedgerScreenProvider({
 			<LedgerDeskProvider controller={screen.desk}>
 				<PeerManagerProvider
 					loaderData={peerLoaderData}
+					gateway={peerGateway}
 					onPeersChanged={screen.refreshOverview}
 				>
 					<PeerOverviewSyncBridge />

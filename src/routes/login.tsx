@@ -5,7 +5,7 @@ import {
 	useNavigate,
 	useRouter,
 } from "@tanstack/react-router";
-import { Loader2, LogIn } from "lucide-react";
+import { Loader2, LogIn, Sparkles } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { AuthPaperShell, GoogleSignInButton } from "#/components/shared";
 import { getErrorMessage } from "#/components/shared/utils/formatters";
@@ -216,6 +216,16 @@ function LoginPage() {
 					</p>
 				</>
 			) : null}
+
+			<div className="mt-4 text-center">
+				<Link
+					to="/try"
+					className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--stamp-warm)] transition hover:underline hover:underline-offset-2"
+				>
+					<Sparkles className="h-3.5 w-3.5" />
+					Or try it out in your browser (no account needed)
+				</Link>
+			</div>
 		</AuthPaperShell>
 	);
 }

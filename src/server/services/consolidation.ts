@@ -10,7 +10,7 @@ import {
 	roundMoney,
 	toIso,
 	toMoney,
-} from "./shared.ts";
+} from "#/domain/money.ts";
 
 export { roundMoney };
 

@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import {
 	PaperModal,
 	shallowEqual,
+	useAppRoutes,
 	useStoreSelector,
 } from "#/components/shared";
 import { normalizeHandleInput } from "#/components/shared/utils/formatters";
@@ -45,6 +46,7 @@ export function ConnectPeerDialog({
 	initialTab = "search",
 }: ConnectPeerDialogProps) {
 	const parentManager = useOptionalPeerManager();
+	const { peersTo, inviteBasePath } = useAppRoutes();
 	const usesParentStore = parentManager !== null && gateway === undefined;
 
 	const [tab, setTab] = useState<ConnectPeerTab>(initialTab);
@@ -57,6 +59,7 @@ export function ConnectPeerDialog({
 			: createPeerManagerStore({
 					initialOverview: EMPTY_PEER_OVERVIEW,
 					gateway: gateway ?? defaultPeerManagerGateway,
+					inviteBasePath,
 					onPeersChanged,
 				}),
 	);
@@ -238,7 +241,7 @@ export function ConnectPeerDialog({
 			<div className="mt-5 flex items-center justify-between gap-2 border-t border-dashed border-[var(--paper-border-strong)] pt-4">
 				{showDirectoryLink ? (
 					<Link
-						to="/app/peers"
+						to={peersTo}
 						onClick={onClose}
 						className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
 					>

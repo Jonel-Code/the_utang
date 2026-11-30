@@ -5,7 +5,7 @@ import type { PaperStyle } from "./PaperShaderCanvas";
 import { ReceiptPaper } from "./ReceiptPaper";
 
 export interface AuthPaperShellProps {
-	backTo?: "/" | "/app";
+	backTo?: "/" | "/app" | "/try";
 	backLabel?: string;
 	paperStyle?: PaperStyle;
 	tornBottom?: boolean;

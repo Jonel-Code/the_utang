@@ -43,6 +43,7 @@ export interface PeerManagerStoreOptions {
 	initialOverview: PeerOverviewData;
 	gateway: PeerManagerGateway;
 	getOrigin?: () => string;
+	inviteBasePath?: string;
 	copyText?: (text: string) => Promise<void>;
 	onPeersChanged?: () => void | Promise<void>;
 }
@@ -65,9 +66,14 @@ async function defaultCopyText(text: string): Promise<void> {
 	}
 }
 
-export function buildInviteUrl(origin: string, token: string): string {
+export function buildInviteUrl(
+	origin: string,
+	token: string,
+	basePath = "/invite",
+): string {
 	const cleanOrigin = origin.replace(/\/+$/, "");
-	return `${cleanOrigin}/invite/${encodeURIComponent(token)}`;
+	const cleanBase = basePath.replace(/\/+$/, "");
+	return `${cleanOrigin}${cleanBase}/${encodeURIComponent(token)}`;
 }
 
 function normalizeSearchQuery(raw: string): string {
@@ -88,6 +94,7 @@ export class PeerManagerStore {
 
 	private readonly gateway: PeerManagerGateway;
 	private readonly getOrigin: () => string;
+	private readonly inviteBasePath: string;
 	private readonly copyText: (text: string) => Promise<void>;
 	private onPeersChanged?: () => void | Promise<void>;
 	/** Tracks last loader/refreshed reference so React re-renders don't reset local state. */
@@ -99,6 +106,7 @@ export class PeerManagerStore {
 	constructor(options: PeerManagerStoreOptions) {
 		this.gateway = options.gateway;
 		this.getOrigin = options.getOrigin ?? defaultGetOrigin;
+		this.inviteBasePath = options.inviteBasePath ?? "/invite";
 		this.copyText = options.copyText ?? defaultCopyText;
 		this.onPeersChanged = options.onPeersChanged;
 		this.lastSyncedOverview = options.initialOverview;
@@ -442,7 +450,7 @@ export class PeerManagerStore {
 			const generated: GeneratedPeerInvite = {
 				invite: res.invite,
 				token: res.token,
-				url: buildInviteUrl(this.getOrigin(), res.token),
+				url: buildInviteUrl(this.getOrigin(), res.token, this.inviteBasePath),
 			};
 			this.store.setState({
 				latestInvite: generated,

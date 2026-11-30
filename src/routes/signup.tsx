@@ -5,7 +5,7 @@ import {
 	useNavigate,
 	useRouter,
 } from "@tanstack/react-router";
-import { Check, Loader2, UserPlus } from "lucide-react";
+import { Check, Loader2, Sparkles, UserPlus } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { AuthPaperShell, GoogleSignInButton } from "#/components/shared";
 import {
@@ -338,6 +338,16 @@ function SignupPage() {
 					</p>
 				</>
 			) : null}
+
+			<div className="mt-4 text-center">
+				<Link
+					to="/try"
+					className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--stamp-warm)] transition hover:underline hover:underline-offset-2"
+				>
+					<Sparkles className="h-3.5 w-3.5" />
+					Just exploring? Try it out in your browser
+				</Link>
+			</div>
 		</AuthPaperShell>
 	);
 }

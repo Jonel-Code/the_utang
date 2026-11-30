@@ -14,7 +14,7 @@ import {
 	X,
 } from "lucide-react";
 import type { FormEvent } from "react";
-import { ReceiptPaper } from "#/components/shared";
+import { ReceiptPaper, useAppRoutes } from "#/components/shared";
 import { formatCompactCurrency } from "#/components/shared/utils/formatters";
 import type {
 	AcceptedPeerItem,
@@ -63,11 +63,13 @@ export function PeersDirectoryHeader({
 	connectedCount: number;
 	onOpenConnect: () => void;
 }) {
+	const { ledgerTo } = useAppRoutes();
+
 	return (
 		<header className="space-y-3 px-1">
 			<div className="flex items-center justify-between gap-2">
 				<Link
-					to="/app"
+					to={ledgerTo}
 					className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
 				>
 					<ArrowLeft className="h-3.5 w-3.5" />

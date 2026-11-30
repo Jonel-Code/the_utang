@@ -8,6 +8,7 @@ import {
 	UserPlus,
 	Users,
 } from "lucide-react";
+import { useAppRoutes } from "#/components/shared";
 import {
 	useLedgerScreen,
 	useLedgerScreenShallow,
@@ -19,6 +20,7 @@ import {
  */
 export function AppDeskHeader() {
 	const screen = useLedgerScreen();
+	const { peersTo, isTryMode } = useAppRoutes();
 	const {
 		activeUser,
 		pendingPeerRequestCount,
@@ -65,11 +67,11 @@ export function AppDeskHeader() {
 						type="button"
 						disabled={isDeskLoading}
 						onClick={() => void screen.signOut()}
-						aria-label="Sign out"
+						aria-label={isTryMode ? "Exit demo" : "Sign out"}
 						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-muted)] shadow-2xs transition hover:-translate-y-0.5 hover:text-[var(--paper-ink)] disabled:opacity-55"
 					>
 						<LogOut className="h-3.5 w-3.5" />
-						<span>Sign out</span>
+						<span>{isTryMode ? "Exit demo" : "Sign out"}</span>
 					</button>
 
 					<button
@@ -94,7 +96,7 @@ export function AppDeskHeader() {
 
 				<div className="flex flex-wrap items-center gap-2">
 					<Link
-						to="/app/peers"
+						to={peersTo}
 						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-ink)] shadow-2xs transition hover:-translate-y-0.5"
 					>
 						<Users className="h-3.5 w-3.5" />

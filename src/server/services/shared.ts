@@ -1,26 +1,22 @@
-import { roundCents } from "#/domain/ledger.types.ts";
+import {
+	MONEY_EPSILON,
+	makeFifoSplitPaymentId,
+	matchesPaymentSource,
+	roundMoney,
+	toIso,
+	toMoney,
+} from "#/domain/money.ts";
 import { Contract } from "#/models/index.ts";
 import type { TransactionType, UserRecord } from "#/orm/index.ts";
 
-/**
- * Floating-point tolerance for settled/remaining currency comparisons ($0.001).
- * Amounts at or below this threshold are treated as zero after cent rounding.
- */
-export const MONEY_EPSILON = 0.001;
-
-export function roundMoney(value: number): number {
-	return roundCents(value);
-}
-
-export function toMoney(value: number | string): number {
-	return roundMoney(Number(value));
-}
-
-export function toIso(date: Date | string): string {
-	return date instanceof Date
-		? date.toISOString()
-		: new Date(date).toISOString();
-}
+export {
+	MONEY_EPSILON,
+	makeFifoSplitPaymentId,
+	matchesPaymentSource,
+	roundMoney,
+	toIso,
+	toMoney,
+};
 
 export interface UserSummary {
 	id: string;
@@ -36,23 +32,6 @@ export function toUserSummary(user: UserRecord): UserSummary {
 		handle: user.handle,
 		avatarUrl: user.avatarUrl,
 	};
-}
-
-/**
- * Synthetic payment ID protocol shared by `consolidation.ts` (producer) and
- * `ledger.mutations.ts` (highlight lookup after approval).
- */
-export function makeFifoSplitPaymentId(
-	txId: string,
-	loanTxId: string,
-	isPending = false,
-): string {
-	const prefix = isPending ? `pending-${txId}` : txId;
-	return `${prefix}-fifo-${loanTxId}`;
-}
-
-export function matchesPaymentSource(paymentId: string, txId: string): boolean {
-	return paymentId === txId || paymentId.startsWith(`${txId}-fifo-`);
 }
 
 /**

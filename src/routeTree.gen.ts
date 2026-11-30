@@ -13,9 +13,13 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteRouteImport } from './routes/app/route'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as TryRouteRouteImport } from './routes/try/route'
 import { Route as AppIndexRouteImport } from './routes/app/index'
 import { Route as AppPeersRouteImport } from './routes/app/peers'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as TryIndexRouteImport } from './routes/try/index'
+import { Route as TryPeersRouteImport } from './routes/try/peers'
+import { Route as TryInviteTokenRouteImport } from './routes/try/invite.$token'
 import { Route as ApiAuthGoogleIndexRouteImport } from './routes/api/auth/google/index'
 import { Route as ApiAuthGoogleCallbackRouteImport } from './routes/api/auth/google/callback'
 
@@ -39,6 +43,11 @@ const SignupRoute = SignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TryRouteRoute = TryRouteRouteImport.update({
+  id: '/try',
+  path: '/try',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -54,6 +63,21 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
   path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TryIndexRoute = TryIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => TryRouteRoute,
+} as any)
+const TryPeersRoute = TryPeersRouteImport.update({
+  id: '/peers',
+  path: '/peers',
+  getParentRoute: () => TryRouteRoute,
+} as any)
+const TryInviteTokenRoute = TryInviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
+  getParentRoute: () => TryRouteRoute,
+} as any)
 const ApiAuthGoogleIndexRoute = ApiAuthGoogleIndexRouteImport.update({
   id: '/api/auth/google/',
   path: '/api/auth/google/',
@@ -68,11 +92,15 @@ const ApiAuthGoogleCallbackRoute = ApiAuthGoogleCallbackRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/app': typeof AppRouteRouteWithChildren
+  '/try': typeof TryRouteRouteWithChildren
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/app/peers': typeof AppPeersRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/try/peers': typeof TryPeersRoute
   '/app/': typeof AppIndexRoute
+  '/try/': typeof TryIndexRoute
+  '/try/invite/$token': typeof TryInviteTokenRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/auth/google/': typeof ApiAuthGoogleIndexRoute
 }
@@ -82,7 +110,10 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/app/peers': typeof AppPeersRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/try/peers': typeof TryPeersRoute
   '/app': typeof AppIndexRoute
+  '/try': typeof TryIndexRoute
+  '/try/invite/$token': typeof TryInviteTokenRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/auth/google': typeof ApiAuthGoogleIndexRoute
 }
@@ -90,11 +121,15 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/app': typeof AppRouteRouteWithChildren
+  '/try': typeof TryRouteRouteWithChildren
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/app/peers': typeof AppPeersRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/try/peers': typeof TryPeersRoute
   '/app/': typeof AppIndexRoute
+  '/try/': typeof TryIndexRoute
+  '/try/invite/$token': typeof TryInviteTokenRoute
   '/api/auth/google/callback': typeof ApiAuthGoogleCallbackRoute
   '/api/auth/google/': typeof ApiAuthGoogleIndexRoute
 }
@@ -103,11 +138,15 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/app'
+    | '/try'
     | '/login'
     | '/signup'
     | '/app/peers'
     | '/invite/$token'
+    | '/try/peers'
     | '/app/'
+    | '/try/'
+    | '/try/invite/$token'
     | '/api/auth/google/callback'
     | '/api/auth/google/'
   fileRoutesByTo: FileRoutesByTo
@@ -117,18 +156,25 @@ export interface FileRouteTypes {
     | '/signup'
     | '/app/peers'
     | '/invite/$token'
+    | '/try/peers'
     | '/app'
+    | '/try'
+    | '/try/invite/$token'
     | '/api/auth/google/callback'
     | '/api/auth/google'
   id:
     | '__root__'
     | '/'
     | '/app'
+    | '/try'
     | '/login'
     | '/signup'
     | '/app/peers'
     | '/invite/$token'
+    | '/try/peers'
     | '/app/'
+    | '/try/'
+    | '/try/invite/$token'
     | '/api/auth/google/callback'
     | '/api/auth/google/'
   fileRoutesById: FileRoutesById
@@ -136,6 +182,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRouteRoute: typeof AppRouteRouteWithChildren
+  TryRouteRoute: typeof TryRouteRouteWithChildren
   LoginRoute: typeof LoginRoute
   SignupRoute: typeof SignupRoute
   InviteTokenRoute: typeof InviteTokenRoute
@@ -173,6 +220,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/try': {
+      id: '/try'
+      path: '/try'
+      fullPath: '/try'
+      preLoaderRoute: typeof TryRouteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/app/': {
       id: '/app/'
       path: '/'
@@ -193,6 +247,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/invite/$token'
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/try/': {
+      id: '/try/'
+      path: '/'
+      fullPath: '/try/'
+      preLoaderRoute: typeof TryIndexRouteImport
+      parentRoute: typeof TryRouteRoute
+    }
+    '/try/peers': {
+      id: '/try/peers'
+      path: '/peers'
+      fullPath: '/try/peers'
+      preLoaderRoute: typeof TryPeersRouteImport
+      parentRoute: typeof TryRouteRoute
+    }
+    '/try/invite/$token': {
+      id: '/try/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/try/invite/$token'
+      preLoaderRoute: typeof TryInviteTokenRouteImport
+      parentRoute: typeof TryRouteRoute
     }
     '/api/auth/google/': {
       id: '/api/auth/google/'
@@ -225,9 +300,26 @@ const AppRouteRouteWithChildren = AppRouteRoute._addFileChildren(
   AppRouteRouteChildren,
 )
 
+interface TryRouteRouteChildren {
+  TryPeersRoute: typeof TryPeersRoute
+  TryIndexRoute: typeof TryIndexRoute
+  TryInviteTokenRoute: typeof TryInviteTokenRoute
+}
+
+const TryRouteRouteChildren: TryRouteRouteChildren = {
+  TryPeersRoute: TryPeersRoute,
+  TryIndexRoute: TryIndexRoute,
+  TryInviteTokenRoute: TryInviteTokenRoute,
+}
+
+const TryRouteRouteWithChildren = TryRouteRoute._addFileChildren(
+  TryRouteRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRouteRoute: AppRouteRouteWithChildren,
+  TryRouteRoute: TryRouteRouteWithChildren,
   LoginRoute: LoginRoute,
   SignupRoute: SignupRoute,
   InviteTokenRoute: InviteTokenRoute,

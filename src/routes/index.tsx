@@ -1,5 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Check, Handshake, ReceiptText, Split } from "lucide-react";
+import {
+	ArrowRight,
+	Check,
+	Handshake,
+	ReceiptText,
+	Sparkles,
+	Split,
+} from "lucide-react";
 import { ReceiptPaper } from "#/components/shared";
 import { getCachedSession } from "#/lib/sessionCache.ts";
 import { getSessionFn } from "#/server/index.ts";
@@ -20,6 +27,13 @@ function Home() {
 						Peer Borrow
 					</span>
 					<div className="flex items-center gap-2">
+						<Link
+							to="/try"
+							className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--stamp-warm)]/60 bg-amber-500/10 px-3.5 py-1.5 text-sm font-semibold text-[var(--stamp-warm)] transition hover:-translate-y-0.5 hover:bg-amber-500/15"
+						>
+							<Sparkles className="h-3.5 w-3.5" />
+							Try it out
+						</Link>
 						{user ? (
 							<Link
 								to="/app"
@@ -68,23 +82,40 @@ function Home() {
 						off as they pay back in chunks.
 					</p>
 
-					{!user && (
-						<div className="mt-7 flex flex-wrap items-center gap-3">
+					<div className="mt-7 flex flex-wrap items-center gap-3">
+						{user ? (
 							<Link
-								to="/signup"
+								to="/app"
 								className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
 							>
-								Create your book
+								Open your ledger
 								<ArrowRight className="h-4 w-4" />
 							</Link>
-							<Link
-								to="/login"
-								className="inline-flex items-center gap-2 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-5 py-3 text-sm font-semibold text-[var(--paper-ink)] transition hover:-translate-y-0.5"
-							>
-								Sign in
-							</Link>
-						</div>
-					)}
+						) : (
+							<>
+								<Link
+									to="/signup"
+									className="inline-flex items-center gap-2 rounded-full bg-[var(--paper-ink)] px-6 py-3 text-sm font-semibold text-[var(--paper)] shadow-sm transition hover:-translate-y-0.5 hover:opacity-95"
+								>
+									Create your book
+									<ArrowRight className="h-4 w-4" />
+								</Link>
+								<Link
+									to="/login"
+									className="inline-flex items-center gap-2 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-5 py-3 text-sm font-semibold text-[var(--paper-ink)] transition hover:-translate-y-0.5"
+								>
+									Sign in
+								</Link>
+							</>
+						)}
+						<Link
+							to="/try"
+							className="inline-flex items-center gap-2 rounded-full border border-dashed border-[var(--stamp-warm)]/60 bg-amber-500/10 px-5 py-3 text-sm font-semibold text-[var(--stamp-warm)] transition hover:-translate-y-0.5 hover:bg-amber-500/15"
+						>
+							<Sparkles className="h-4 w-4" />
+							Try it out (no sign-up)
+						</Link>
+					</div>
 				</ReceiptPaper>
 
 				<ReceiptPaper
