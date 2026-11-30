@@ -16,247 +16,77 @@ A shared ledger for money between friends: who lent what, who paid it back, and 
 - **Light and dark themes**, and English and German translations.
 
 
-# Getting Started
+## Stack
 
-To run this application:
+TanStack Start (React, Vite) on Cloudflare Workers, Postgres on Neon through Drizzle, Tailwind and shadcn/ui, Paraglide for i18n, and Biome, Vitest and Playwright for checks.
 
-```bash
-npm install
-npm run dev
-```
+## Local setup
 
-# Building For Production
-
-To build this application for production:
+Needs Node 22 or newer and pnpm.
 
 ```bash
-npm run build
+pnpm install
+cp .env.example .env
 ```
 
-## Styling
+1. **Database.** Put a Neon connection string in `DATABASE_URL` in `.env`. The app uses Neon's HTTP driver, so a plain local Postgres will not work. If you leave it empty, the Neon Launchpad plugin creates a throwaway database and fills it in the first time you run `pnpm dev`.
+2. **Schema.** Apply the migrations:
 
-This project uses [Tailwind CSS](https://tailwindcss.com/) for styling.
+   ```bash
+   pnpm db:migrate
+   ```
 
-### Removing Tailwind CSS
+3. **Demo data (optional).** `pnpm db:seed` adds sample users and entries; sign in as `@alex` with `password123`.
+4. **Run.**
 
-If you prefer not to use Tailwind CSS:
+   ```bash
+   pnpm dev
+   ```
 
-1. Remove the demo pages in `src/routes/demo/`
-2. Replace the Tailwind import in `src/styles.css` with your own styles
-3. Remove `tailwindcss()` from the plugins array in `vite.config.ts`
-4. Remove `@tailwindcss/vite` and `tailwindcss` from `package.json`
+   The app is at http://localhost:3000. Open `/try` to use it with no database at all.
 
-## Linting & Formatting
+The auth flags in `.env.example` default to password sign-in on and Google off, which is right for local work.
 
-This project uses [Biome](https://biomejs.dev/) for linting and formatting. The following scripts are available:
-
+### Checks
 
 ```bash
-npm run lint
-npm run format
-npm run check
+pnpm check        # Biome lint and format
+pnpm typecheck
+pnpm test         # unit tests
 ```
 
+`pnpm test:integration` and `pnpm test:e2e` need `TEST_DATABASE_URL` pointing at a separate test database (a Neon test branch works); they refuse to run against `DATABASE_URL` unless you set `ALLOW_DEFAULT_DB_FOR_TESTS=1`.
 
-## Deploy to Cloudflare Workers
+After changing `src/orm/schema.ts`, run `pnpm db:generate` to write a new migration, then `pnpm db:migrate`.
 
-This project uses the Cloudflare Vite plugin (configured in `vite.config.ts`) and `wrangler.jsonc`:
+## Server setup (Cloudflare Workers)
 
-1. Install Wrangler: `npm install -g wrangler`
-2. Authenticate: `wrangler login`
-3. Deploy: `npx wrangler deploy`
+1. **Database.** Create a production Neon database and apply the migrations to it:
 
-For production env vars, run `wrangler secret put MY_VAR` for each secret listed in `.env.example`. Public (non-secret) vars go in `wrangler.jsonc` under `vars`.
+   ```bash
+   DATABASE_URL="<production connection string>" pnpm db:migrate
+   ```
 
-KV, D1, R2, and Durable Object bindings are configured in `wrangler.jsonc` — see https://developers.cloudflare.com/workers/wrangler/configuration/.
+2. **Worker name.** Set `name` in `wrangler.jsonc` (it still has the template value `tanstack-start-app`).
+3. **Log in.** `pnpm wrangler login`
+4. **Secrets and settings.** Set each with `pnpm wrangler secret put <NAME>`:
 
+   | Name | Value |
+   |---|---|
+   | `DATABASE_URL` | production Neon connection string |
+   | `APP_URL` | the site's public origin, for example `https://peer-borrow.example.com` |
+   | `AUTH_PASSWORD_ENABLED` | `true` or `false` |
+   | `AUTH_GOOGLE_ENABLED` | `true` to turn on Google sign-in |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | only when Google sign-in is on |
 
-## Setting up Neon
+   For Google sign-in, add `<APP_URL>/api/auth/google/callback` as an authorized redirect URI on the OAuth client in Google Cloud Console.
 
-When running the `dev` command, `vite-plugin-neon-new` will identify there is not a database setup. It will then create and seed a claimable database.
+5. **Deploy.**
 
-It is the same process as [Neon Launchpad](https://neon.new).
+   ```bash
+   pnpm run deploy
+   ```
 
-> [!IMPORTANT]  
-> Claimable databases expire in 72 hours.
+   This builds and runs `wrangler deploy`. Use `pnpm run deploy`, not `pnpm deploy`, which is a different built-in pnpm command.
 
-
-## Shadcn
-
-Add components using the latest version of [Shadcn](https://ui.shadcn.com/).
-
-```bash
-pnpm dlx shadcn@latest add button
-```
-
-
-# Paraglide i18n
-
-This add-on wires up ParaglideJS for localized routing and message formatting.
-
-- Messages live in `project.inlang/messages`.
-- URLs are localized through the Paraglide Vite plugin and router `rewrite` hooks.
-- Run the dev server or build to regenerate the `src/paraglide` outputs.
-
-
-## Setting up PostHog
-
-1. Create a PostHog account at [posthog.com](https://posthog.com)
-2. Get your Project API Key from [Project Settings](https://app.posthog.com/project/settings)
-3. Set `VITE_POSTHOG_KEY` in your `.env.local`
-
-### Optional Configuration
-
-- `VITE_POSTHOG_HOST` - Set this if you're using PostHog Cloud EU (`https://eu.i.posthog.com`) or self-hosting
-
-
-
-## Routing
-
-This project uses [TanStack Router](https://tanstack.com/router) with file-based routing. Routes are managed as files in `src/routes`.
-
-### Adding A Route
-
-To add a new route to your application just add a new file in the `./src/routes` directory.
-
-TanStack will automatically generate the content of the route file for you.
-
-Now that you have two routes you can use a `Link` component to navigate between them.
-
-### Adding Links
-
-To use SPA (Single Page Application) navigation you will need to import the `Link` component from `@tanstack/react-router`.
-
-```tsx
-import { Link } from "@tanstack/react-router";
-```
-
-Then anywhere in your JSX you can use it like so:
-
-```tsx
-<Link to="/about">About</Link>
-```
-
-This will create a link that will navigate to the `/about` route.
-
-More information on the `Link` component can be found in the [Link documentation](https://tanstack.com/router/v1/docs/framework/react/api/router/linkComponent).
-
-### Using A Layout
-
-In the File Based Routing setup the layout is located in `src/routes/__root.tsx`. Anything you add to the root route will appear in all the routes. The route content will appear in the JSX where you render `{children}` in the `shellComponent`.
-
-Here is an example layout that includes a header:
-
-```tsx
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-
-export const Route = createRootRoute({
-  head: () => ({
-    meta: [
-      { charSet: 'utf-8' },
-      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: 'My App' },
-    ],
-  }),
-  shellComponent: ({ children }) => (
-    <html lang="en">
-      <head>
-        <HeadContent />
-      </head>
-      <body>
-        <header>
-          <nav>
-            <Link to="/">Home</Link>
-            <Link to="/about">About</Link>
-          </nav>
-        </header>
-        {children}
-        <Scripts />
-      </body>
-    </html>
-  ),
-})
-```
-
-More information on layouts can be found in the [Layouts documentation](https://tanstack.com/router/latest/docs/framework/react/guide/routing-concepts#layouts).
-
-## Server Functions
-
-TanStack Start provides server functions that allow you to write server-side code that seamlessly integrates with your client components.
-
-```tsx
-import { createServerFn } from '@tanstack/react-start'
-
-const getServerTime = createServerFn({
-  method: 'GET',
-}).handler(async () => {
-  return new Date().toISOString()
-})
-
-// Use in a component
-function MyComponent() {
-  const [time, setTime] = useState('')
-  
-  useEffect(() => {
-    getServerTime().then(setTime)
-  }, [])
-  
-  return <div>Server time: {time}</div>
-}
-```
-
-## API Routes
-
-You can create API routes by using the `server` property in your route definitions:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-import { json } from '@tanstack/react-start'
-
-export const Route = createFileRoute('/api/hello')({
-  server: {
-    handlers: {
-      GET: () => json({ message: 'Hello, World!' }),
-    },
-  },
-})
-```
-
-## Data Fetching
-
-There are multiple ways to fetch data in your application. You can use TanStack Query to fetch data from a server. But you can also use the `loader` functionality built into TanStack Router to load the data for a route before it's rendered.
-
-For example:
-
-```tsx
-import { createFileRoute } from '@tanstack/react-router'
-
-export const Route = createFileRoute('/people')({
-  loader: async () => {
-    const response = await fetch('https://swapi.dev/api/people')
-    return response.json()
-  },
-  component: PeopleComponent,
-})
-
-function PeopleComponent() {
-  const data = Route.useLoaderData()
-  return (
-    <ul>
-      {data.results.map((person) => (
-        <li key={person.name}>{person.name}</li>
-      ))}
-    </ul>
-  )
-}
-```
-
-Loaders simplify your data fetching logic dramatically. Check out more information in the [Loader documentation](https://tanstack.com/router/latest/docs/framework/react/guide/data-loading#loader-parameters).
-
-
-
-# Learn More
-
-You can learn more about all of the offerings from TanStack in the [TanStack documentation](https://tanstack.com).
-
-For TanStack Start specific documentation, visit [TanStack Start](https://tanstack.com/start).
+To ship a later schema change, run the migration against production first, then deploy.
