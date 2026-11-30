@@ -26,40 +26,6 @@ function Home() {
 					<span className="hand-display text-2xl font-bold tracking-tight">
 						Peer Borrow
 					</span>
-					<div className="flex items-center gap-2">
-						<Link
-							to="/try"
-							className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--stamp-warm)]/60 bg-amber-500/10 px-3.5 py-1.5 text-sm font-semibold text-[var(--stamp-warm)] transition hover:-translate-y-0.5 hover:bg-amber-500/15"
-						>
-							<Sparkles className="h-3.5 w-3.5" />
-							Try it out
-						</Link>
-						{user ? (
-							<Link
-								to="/app"
-								className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-4 py-1.5 text-sm font-semibold text-[var(--paper-ink)] shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
-							>
-								Open ledger (@{user.handle})
-								<ArrowRight className="h-3.5 w-3.5" />
-							</Link>
-						) : (
-							<>
-								<Link
-									to="/login"
-									className="rounded-full px-3.5 py-1.5 text-sm font-semibold text-[var(--paper-muted)] transition hover:text-[var(--paper-ink)]"
-								>
-									Sign in
-								</Link>
-								<Link
-									to="/signup"
-									className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-4 py-1.5 text-sm font-semibold text-[var(--paper-ink)] shadow-xs transition hover:-translate-y-0.5 hover:shadow-sm"
-								>
-									Get started
-									<ArrowRight className="h-3.5 w-3.5" />
-								</Link>
-							</>
-						)}
-					</div>
 				</header>
 
 				<ReceiptPaper

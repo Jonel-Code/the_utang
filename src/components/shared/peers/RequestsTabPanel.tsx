@@ -7,7 +7,6 @@ import {
 	Loader2,
 	ShieldCheck,
 	Trash2,
-	UserPlus,
 	X,
 } from "lucide-react";
 import { useState } from "react";
@@ -29,7 +28,6 @@ export interface RequestsTabPanelProps {
 	locale: string;
 	isBusy: boolean;
 	busyActionKey: string | null;
-	onOpenAddTab: () => void;
 	onAcceptRequest?: (connectionId: string) => void;
 	onDeclineRequest?: (connectionId: string) => void;
 	onCancelRequest?: (connectionId: string) => void;
@@ -46,7 +44,6 @@ export function RequestsTabPanel({
 	locale,
 	isBusy,
 	busyActionKey,
-	onOpenAddTab,
 	onAcceptRequest,
 	onDeclineRequest,
 	onCancelRequest,
@@ -68,14 +65,6 @@ export function RequestsTabPanel({
 						<p className="hand-note text-base text-[var(--paper-muted)]">
 							All quiet — no incoming calling cards or open invite slips.
 						</p>
-						<button
-							type="button"
-							onClick={onOpenAddTab}
-							className="receipt-btn mt-3 inline-flex min-h-8 cursor-pointer items-center gap-1.5 bg-[var(--paper)] px-3 py-1.5 text-xs font-bold text-[var(--paper-ink)]"
-						>
-							<UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-							Add someone
-						</button>
 					</div>
 				</div>
 			) : (

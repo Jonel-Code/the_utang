@@ -337,7 +337,6 @@ export function ConnectedPeersSection({
 	activeActionKey,
 	editingNicknameUserId,
 	nicknameDraft,
-	onOpenConnect,
 	onNicknameDraftChange,
 	onStartEditNickname,
 	onCancelEditNickname,
@@ -350,7 +349,6 @@ export function ConnectedPeersSection({
 	activeActionKey: string | null;
 	editingNicknameUserId: string | null;
 	nicknameDraft: string;
-	onOpenConnect: () => void;
 	onNicknameDraftChange: (value: string) => void;
 	onStartEditNickname: (peerUserId: string, current: string | null) => void;
 	onCancelEditNickname: () => void;
@@ -381,14 +379,6 @@ export function ConnectedPeersSection({
 						Find a friend by @handle or share an invite link to start keeping
 						tabs together.
 					</p>
-					<button
-						type="button"
-						onClick={onOpenConnect}
-						className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--paper-ink)] px-4 py-2 text-xs font-semibold text-[var(--paper)] shadow-xs transition hover:opacity-90"
-					>
-						<UserPlus className="h-3.5 w-3.5" />
-						Connect a friend
-					</button>
 				</div>
 			) : (
 				<ul

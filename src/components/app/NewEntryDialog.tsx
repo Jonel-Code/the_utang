@@ -156,10 +156,7 @@ export function NewEntryDialog({
 			bodyClassName="px-6 py-6"
 		>
 			{friends.length === 0 ? (
-				<NewEntryEmptyFriends
-					onOpenConnectPeer={onOpenConnectPeer}
-					onClose={onClose}
-				/>
+				<NewEntryEmptyFriends onOpenConnectPeer={onOpenConnectPeer} />
 			) : (
 				<form onSubmit={handleSubmit} className="space-y-4">
 					<EntryTypePicker value={type} onChange={setType} />
@@ -278,14 +275,6 @@ export function NewEntryDialog({
 					) : null}
 
 					<div className="flex items-center justify-end gap-2 border-t border-dashed border-[var(--paper-border-strong)] pt-4">
-						<button
-							type="button"
-							onClick={onClose}
-							disabled={isSubmitting}
-							className="rounded-full px-4 py-2 text-xs font-semibold text-[var(--paper-muted)] transition hover:bg-black/5 dark:hover:bg-white/10"
-						>
-							Cancel
-						</button>
 						<button
 							type="submit"
 							disabled={isSubmitting}

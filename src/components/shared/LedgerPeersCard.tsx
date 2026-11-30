@@ -442,7 +442,6 @@ export function LedgerPeersCard({
 							panelId={panelFriendsId}
 							peers={peers}
 							orderedFilteredPeers={orderedFilteredPeers}
-							incomingRequests={incomingRequests}
 							selectedPeer={selectedPeer}
 							isSelectedHiddenByFilter={isSelectedHiddenByFilter}
 							rosterFilter={rosterFilter}
@@ -458,9 +457,6 @@ export function LedgerPeersCard({
 							onToggleManage={(peerId) =>
 								setManagingPeerId((prev) => (prev === peerId ? null : peerId))
 							}
-							onOpenTab={handleSelectTab}
-							onAcceptRequest={onAcceptRequest}
-							onDeclineRequest={onDeclineRequest}
 							onNewEntryForPeer={onNewEntryForPeer}
 							onSaveNickname={onSaveNickname}
 							onRemovePeer={onRemovePeer}
@@ -479,7 +475,6 @@ export function LedgerPeersCard({
 							locale={locale}
 							isBusy={isBusy}
 							busyActionKey={busyActionKey}
-							onOpenAddTab={() => handleSelectTab("add")}
 							onAcceptRequest={onAcceptRequest}
 							onDeclineRequest={onDeclineRequest}
 							onCancelRequest={onCancelRequest}

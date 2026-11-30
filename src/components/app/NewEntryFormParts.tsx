@@ -13,10 +13,8 @@ const ENTRY_TYPES: ReadonlyArray<{
 
 export function NewEntryEmptyFriends({
 	onOpenConnectPeer,
-	onClose,
 }: {
 	onOpenConnectPeer: () => void;
-	onClose: () => void;
 }) {
 	return (
 		<div className="space-y-4">
@@ -35,16 +33,6 @@ export function NewEntryEmptyFriends({
 				>
 					<UserPlus className="h-3.5 w-3.5" />
 					Connect a friend first
-				</button>
-			</div>
-
-			<div className="flex items-center justify-end border-t border-dashed border-[var(--paper-border-strong)] pt-4">
-				<button
-					type="button"
-					onClick={onClose}
-					className="rounded-full px-4 py-2 text-xs font-semibold text-[var(--paper-muted)] transition hover:bg-black/5 dark:hover:bg-white/10"
-				>
-					Cancel
 				</button>
 			</div>
 		</div>

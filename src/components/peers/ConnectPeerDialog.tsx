@@ -238,8 +238,8 @@ export function ConnectPeerDialog({
 				)
 			) : null}
 
-			<div className="mt-5 flex items-center justify-between gap-2 border-t border-dashed border-[var(--paper-border-strong)] pt-4">
-				{showDirectoryLink ? (
+			{showDirectoryLink ? (
+				<div className="mt-5 flex items-center justify-between gap-2 border-t border-dashed border-[var(--paper-border-strong)] pt-4">
 					<Link
 						to={peersTo}
 						onClick={onClose}
@@ -248,17 +248,8 @@ export function ConnectPeerDialog({
 						<Users className="h-3.5 w-3.5" />
 						Manage all peers
 					</Link>
-				) : (
-					<span />
-				)}
-				<button
-					type="button"
-					onClick={onClose}
-					className="rounded-full px-4 py-2 text-xs font-semibold text-[var(--paper-muted)] transition hover:bg-black/5 dark:hover:bg-white/10"
-				>
-					Done
-				</button>
-			</div>
+				</div>
+			) : null}
 		</PaperModal>
 	);
 }

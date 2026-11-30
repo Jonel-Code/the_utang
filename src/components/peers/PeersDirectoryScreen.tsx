@@ -69,7 +69,6 @@ export function PeersDirectoryScreen() {
 					activeActionKey={activeActionKey}
 					editingNicknameUserId={editingNicknameUserId}
 					nicknameDraft={nicknameDraft}
-					onOpenConnect={() => setConnectOpen(true)}
 					onNicknameDraftChange={manager.setNicknameDraft}
 					onStartEditNickname={manager.startEditingNickname}
 					onCancelEditNickname={manager.cancelEditingNickname}

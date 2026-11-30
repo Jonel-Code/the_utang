@@ -1,13 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import {
-	ArrowLeft,
-	Loader2,
-	LogOut,
-	Moon,
-	Sun,
-	UserPlus,
-	Users,
-} from "lucide-react";
+import { ArrowLeft, Loader2, LogOut, Moon, Sun, Users } from "lucide-react";
 import { useAppRoutes } from "#/components/shared";
 import {
 	useLedgerScreen,
@@ -115,17 +107,6 @@ export function AppDeskHeader() {
 							</span>
 						) : null}
 					</Link>
-
-					<button
-						type="button"
-						disabled={isDeskLoading}
-						onClick={screen.openConnectPeer}
-						className="inline-flex items-center gap-1.5 rounded-full border border-[var(--paper-border-strong)] bg-[var(--paper)] px-3 py-1.5 text-xs font-semibold text-[var(--paper-ink)] shadow-2xs transition hover:-translate-y-0.5 disabled:opacity-55"
-						title="Connect peer"
-					>
-						<UserPlus className="h-3.5 w-3.5" />
-						<span>Connect peer</span>
-					</button>
 				</div>
 			</div>
 		</header>

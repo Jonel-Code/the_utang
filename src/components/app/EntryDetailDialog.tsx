@@ -135,20 +135,9 @@ export function EntryDetailDialog({
 					isSubmitting={isSubmitting}
 					onAmountChange={setAmountText}
 					onNoteChange={setNote}
-					onClose={onClose}
 					onSubmit={handleSubmit}
 				/>
-			) : (
-				<div className="mt-5 flex justify-end border-t border-dashed border-[var(--paper-border-strong)] pt-4">
-					<button
-						type="button"
-						onClick={onClose}
-						className="rounded-full bg-[var(--paper-ink)] px-5 py-2 text-xs font-semibold text-[var(--paper)]"
-					>
-						Done
-					</button>
-				</div>
-			)}
+			) : null}
 		</PaperModal>
 	);
 }

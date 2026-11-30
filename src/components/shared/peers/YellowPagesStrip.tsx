@@ -232,6 +232,19 @@ export function YellowPagesStrip({
 							<span className="hidden shrink-0 font-mono text-[10.5px] font-semibold tracking-wide text-[var(--yp-muted)] uppercase sm:inline">
 								{peers.length > 0 ? "cards" : "add"}
 							</span>
+
+							{presentation === "inline" ? (
+								isOpen ? (
+									<ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" />
+								) : (
+									<ChevronDown
+										className="h-4 w-4 shrink-0"
+										aria-hidden="true"
+									/>
+								)
+							) : (
+								<ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+							)}
 						</button>
 
 						<div className="flex shrink-0 items-center gap-1.5">
@@ -254,26 +267,6 @@ export function YellowPagesStrip({
 							>
 								<UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
 								<span className="hidden sm:inline">Add</span>
-							</button>
-
-							<button
-								type="button"
-								aria-expanded={isOpen}
-								aria-label={
-									isOpen ? "Hide calling cards" : "Open calling cards"
-								}
-								onClick={() => (isOpen ? onClose() : onOpenToTab("friends"))}
-								className="inline-flex h-8 w-8 cursor-pointer items-center justify-center border border-[var(--yp-rule)] bg-[var(--yp-ink)]/6 transition hover:bg-[var(--yp-ink)]/15"
-							>
-								{presentation === "inline" ? (
-									isOpen ? (
-										<ChevronUp className="h-4 w-4" aria-hidden="true" />
-									) : (
-										<ChevronDown className="h-4 w-4" aria-hidden="true" />
-									)
-								) : (
-									<ChevronRight className="h-4 w-4" aria-hidden="true" />
-								)}
 							</button>
 						</div>
 					</>

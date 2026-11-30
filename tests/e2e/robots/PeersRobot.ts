@@ -25,9 +25,11 @@ export class PeersRobot {
 	}
 
 	async openConnectDialog() {
-		const trigger = this.page
-			.getByRole("button", { name: /connect peer|connect a friend/i })
-			.first();
+		// The dialog's only trigger lives in the peers directory header.
+		if (!/\/app\/peers/.test(this.page.url())) {
+			await this.gotoPeers();
+		}
+		const trigger = this.page.getByRole("button", { name: "Connect peer" });
 		await expect(trigger).toBeVisible();
 		await trigger.click();
 		await expect(this.connectDialog()).toBeVisible();

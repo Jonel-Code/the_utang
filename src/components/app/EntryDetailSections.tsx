@@ -216,7 +216,6 @@ export function RecordPaymentForm({
 	isSubmitting,
 	onAmountChange,
 	onNoteChange,
-	onClose,
 	onSubmit,
 }: {
 	entry: LedgerHistoryEntry;
@@ -228,7 +227,6 @@ export function RecordPaymentForm({
 	isSubmitting: boolean;
 	onAmountChange: (value: string) => void;
 	onNoteChange: (value: string) => void;
-	onClose: () => void;
 	onSubmit: (e: FormEvent) => void;
 }) {
 	return (
@@ -311,14 +309,6 @@ export function RecordPaymentForm({
 			) : null}
 
 			<div className="flex justify-end gap-2 pt-1">
-				<button
-					type="button"
-					onClick={onClose}
-					disabled={isSubmitting}
-					className="rounded-full px-4 py-2 text-xs font-semibold text-[var(--paper-muted)] hover:bg-black/5 dark:hover:bg-white/10"
-				>
-					Close
-				</button>
 				<button
 					type="submit"
 					disabled={isSubmitting}
