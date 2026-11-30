@@ -1,4 +1,4 @@
-import { neon } from "@neondatabase/serverless";
+import { neon, neonConfig } from "@neondatabase/serverless";
 import { drizzle, type NeonHttpDatabase } from "drizzle-orm/neon-http";
 import * as schema from "./orm/schema.ts";
 
@@ -12,6 +12,12 @@ export function getClient() {
 		return undefined;
 	}
 	if (!sqlClient) {
+		// Tests and CI run plain Postgres behind a local Neon HTTP proxy
+		// (docker-compose.test.yml); unset everywhere else.
+		const fetchEndpoint = process.env.NEON_FETCH_ENDPOINT?.trim();
+		if (fetchEndpoint) {
+			neonConfig.fetchEndpoint = fetchEndpoint;
+		}
 		sqlClient = neon(process.env.DATABASE_URL);
 	}
 	return sqlClient;

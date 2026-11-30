@@ -57,6 +57,16 @@ pnpm test         # unit tests
 
 `pnpm test:integration` and `pnpm test:e2e` need `TEST_DATABASE_URL` pointing at a separate test database (a Neon test branch works); they refuse to run against `DATABASE_URL` unless you set `ALLOW_DEFAULT_DB_FOR_TESTS=1`.
 
+Without a Neon branch, use the throwaway database CI uses (Docker needed): plain Postgres behind a local Neon HTTP proxy.
+
+```sh
+docker compose -f docker-compose.test.yml up -d --wait
+export TEST_DATABASE_URL=postgresql://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test
+export NEON_FETCH_ENDPOINT=http://127.0.0.1:4444/sql
+```
+
+For `pnpm test:e2e`, also put `DATABASE_URL` (same value) and `NEON_FETCH_ENDPOINT` in `.env`, because the dev server reads its variables from there.
+
 After changing `src/orm/schema.ts`, run `pnpm db:generate` to write a new migration, then `pnpm db:migrate`.
 
 ## Frontend-only demo build

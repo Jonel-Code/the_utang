@@ -1,3 +1,10 @@
+# Throwaway test database: plain Postgres behind a local Neon HTTP proxy.
+# The app only speaks Neon's HTTP driver, so tests reach Postgres through the
+# proxy on port 4444. Start with:
+#   docker compose -f docker-compose.test.yml up -d --wait
+# and point the tests at it with:
+#   TEST_DATABASE_URL=postgresql://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test
+#   NEON_FETCH_ENDPOINT=http://127.0.0.1:4444/sql
 services:
   postgres-test:
     image: postgres:16-alpine
@@ -15,3 +22,37 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # The proxy routes on the db.localtest.me host name in the connection string;
+  # the port in that string is ignored, queries go over HTTP to :4444/sql.
+  neon-proxy:
+    image: ghcr.io/timowilhelm/local-neon-http-proxy:main
+    container_name: peer_borrow_test_neon_proxy
+    environment:
+      PG_CONNECTION_STRING: postgres://peerborrow:peerborrow_test_password@postgres-test:5432/peer_borrow_test
+    ports:
+      - "4444:4444"
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    # Healthy only once a real query round-trips through the proxy.
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - --fail
+        - --silent
+        - --output
+        - /dev/null
+        - --request
+        - POST
+        - --header
+        - "Neon-Connection-String: postgres://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test"
+        - --header
+        - "Content-Type: application/json"
+        - --data
+        - '{"query":"select 1","params":[]}'
+        - http://127.0.0.1:4444/sql
+      interval: 3s
+      timeout: 5s
+      retries: 40

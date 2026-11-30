@@ -52,23 +52,13 @@ jobs:
     name: Integration Tests
     runs-on: ubuntu-latest
     needs: [lint-typecheck-unit]
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: peerborrow
-          POSTGRES_PASSWORD: peerborrow_test_password
-          POSTGRES_DB: peer_borrow_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U peerborrow -d peer_borrow_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
     env:
-      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
-      DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
+      # Throwaway database from docker-compose.test.yml: plain Postgres behind a
+      # local Neon HTTP proxy, because the app only speaks Neon's HTTP driver.
+      # The proxy routes on the db.localtest.me host name; no secrets involved.
+      TEST_DATABASE_URL: postgresql://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test
+      DATABASE_URL: postgresql://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test
+      NEON_FETCH_ENDPOINT: http://127.0.0.1:4444/sql
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -87,33 +77,27 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run database migrations
-        run: pnpm db:migrate
+      - name: Start throwaway Postgres and Neon proxy
+        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 180
 
       - name: Run integration test suite
         run: pnpm test:integration
+
+      - name: Show database container logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.test.yml logs --no-color --tail 200
 
   e2e:
     name: Playwright E2E Suite
     runs-on: ubuntu-latest
     needs: [lint-typecheck-unit]
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: peerborrow
-          POSTGRES_PASSWORD: peerborrow_test_password
-          POSTGRES_DB: peer_borrow_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U peerborrow -d peer_borrow_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
     env:
-      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
-      DATABASE_URL: ${{ secrets.TEST_DATABASE_URL || 'postgresql://peerborrow:peerborrow_test_password@127.0.0.1:5432/peer_borrow_test' }}
+      # Throwaway database from docker-compose.test.yml: plain Postgres behind a
+      # local Neon HTTP proxy, because the app only speaks Neon's HTTP driver.
+      # The proxy routes on the db.localtest.me host name; no secrets involved.
+      TEST_DATABASE_URL: postgresql://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test
+      DATABASE_URL: postgresql://peerborrow:peerborrow_test_password@db.localtest.me:5432/peer_borrow_test
+      NEON_FETCH_ENDPOINT: http://127.0.0.1:4444/sql
       APP_TEST_MODE: "1"
       VITE_ENABLE_DEV_DEMO_LOGIN: "false"
     steps:
@@ -137,11 +121,23 @@ jobs:
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Run database migrations
-        run: pnpm db:migrate
+      - name: Start throwaway Postgres and Neon proxy
+        run: docker compose -f docker-compose.test.yml up -d --wait --wait-timeout 180
+
+      # The dev server runs the app in workerd, which reads its variables from .env.
+      - name: Point the dev server at the throwaway database
+        run: |
+          {
+            echo "DATABASE_URL=$DATABASE_URL"
+            echo "NEON_FETCH_ENDPOINT=$NEON_FETCH_ENDPOINT"
+          } > .env
 
       - name: Run Playwright E2E tests
         run: pnpm test:e2e
+
+      - name: Show database container logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.test.yml logs --no-color --tail 200
 
       - name: Upload Playwright report on failure
         if: failure()
