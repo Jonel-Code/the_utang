@@ -57,6 +57,7 @@ export const users = pgTable("users", {
 	email: varchar("email", { length: 255 }).notNull().unique(),
 	emailVerified: boolean("email_verified").default(false).notNull(),
 	passwordHash: text("password_hash"),
+	googleSub: varchar("google_sub", { length: 255 }).unique(),
 	avatarUrl: text("avatar_url"),
 	createdAt: timestamp("created_at", { withTimezone: true })
 		.defaultNow()

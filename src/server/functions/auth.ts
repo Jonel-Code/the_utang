@@ -1,10 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequestHeader, getRequestIP } from "@tanstack/react-start/server";
 import {
+	getAuthConfig,
+	getPublicAuthConfig,
+	type PublicAuthConfig,
+} from "../auth/config.ts";
+import {
 	clearSessionCookie,
 	getSessionCookie,
 	setSessionCookie,
 } from "../auth/cookies.ts";
+import { ServiceError } from "../errors.ts";
 import {
 	optionalAuthMiddleware,
 	requireAuthMiddleware,
@@ -20,6 +26,12 @@ import {
 import { createRequestValidator } from "../validation/validator.ts";
 import { withServiceErrorStatus } from "./withServiceErrorStatus.ts";
 
+export type { PublicAuthConfig };
+
+export const getAuthConfigFn = createServerFn({ method: "GET" }).handler(
+	(): PublicAuthConfig => getPublicAuthConfig(),
+);
+
 export const getSessionFn = createServerFn({ method: "GET" })
 	.middleware([optionalAuthMiddleware])
 	.handler(({ context }): { user: AuthUser | null } => ({
@@ -31,6 +43,12 @@ export const signupFn = createServerFn({ method: "POST" })
 	.handler(
 		({ data }): Promise<{ user: AuthUser }> =>
 			withServiceErrorStatus(async () => {
+				if (!getAuthConfig().passwordEnabled) {
+					throw new ServiceError(
+						"FORBIDDEN",
+						"Username and password sign-up is disabled. Please continue with Google.",
+					);
+				}
 				const res = await authService.signup({
 					...data,
 					userAgent: getRequestHeader("user-agent") ?? null,
@@ -46,6 +64,12 @@ export const loginFn = createServerFn({ method: "POST" })
 	.handler(
 		({ data }): Promise<{ user: AuthUser }> =>
 			withServiceErrorStatus(async () => {
+				if (!getAuthConfig().passwordEnabled) {
+					throw new ServiceError(
+						"FORBIDDEN",
+						"Username and password sign-in is disabled. Please continue with Google.",
+					);
+				}
 				const res = await authService.login({
 					...data,
 					userAgent: getRequestHeader("user-agent") ?? null,

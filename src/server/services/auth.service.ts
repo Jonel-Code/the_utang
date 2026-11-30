@@ -47,10 +47,64 @@ export interface AuthSessionResult {
 	expiresAt: Date;
 }
 
+export interface GoogleAuthInput {
+	googleSub: string;
+	email: string;
+	emailVerified: boolean;
+	name: string;
+	avatarUrl: string | null;
+	userAgent: string | null;
+	ipAddress: string | null;
+}
+
 export interface SessionContext {
 	user: AuthUser;
 	sessionId: string;
 	expiresAt: Date;
+}
+
+function buildHandleBase(name: string, email: string): string {
+	const fromName = name
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "")
+		.slice(0, 20);
+	if (fromName.length >= 2) return fromName;
+
+	const emailLocal = (email.split("@")[0] ?? "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "")
+		.slice(0, 20);
+	if (emailLocal.length >= 2) return emailLocal;
+
+	return "user";
+}
+
+function randomHandleSuffix(): string {
+	const bytes = crypto.getRandomValues(new Uint8Array(2));
+	return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function generateUniqueHandle(
+	name: string,
+	email: string,
+): Promise<string> {
+	const base = buildHandleBase(name, email);
+	if (!(await User.findByHandle(base))) {
+		return base;
+	}
+
+	const prefix = base.slice(0, 19);
+	for (let attempt = 0; attempt < 8; attempt += 1) {
+		const candidate = `${prefix}${randomHandleSuffix()}`;
+		if (!(await User.findByHandle(candidate))) {
+			return candidate;
+		}
+	}
+
+	return `u${generateSecureToken(6)
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, "")
+		.slice(0, 10)}`;
 }
 
 async function createSessionForUser(
@@ -170,6 +224,73 @@ export const authService = {
 			});
 		},
 	),
+
+	loginOrSignupWithGoogle: async (
+		input: GoogleAuthInput,
+	): Promise<AuthSessionResult> => {
+		const googleSub = input.googleSub.trim();
+		const email = input.email.trim().toLowerCase();
+		const name = input.name.trim() || email.split("@")[0] || "Google User";
+
+		if (!googleSub || !email) {
+			throw new ServiceError(
+				"VALIDATION",
+				"Google account response was missing required identity fields.",
+			);
+		}
+
+		if (!input.emailVerified) {
+			throw new ServiceError(
+				"UNAUTHORIZED",
+				"Your Google account email must be verified to sign in.",
+			);
+		}
+
+		let user = await User.findByGoogleSub(googleSub);
+
+		if (!user) {
+			const existingByEmail = await User.findByEmail(email);
+			if (existingByEmail) {
+				if (
+					existingByEmail.googleSub &&
+					existingByEmail.googleSub !== googleSub
+				) {
+					throw new ServiceError(
+						"CONFLICT",
+						"This email is already linked to another Google account.",
+					);
+				}
+				const patch: Partial<
+					Pick<UserRecord, "googleSub" | "emailVerified" | "avatarUrl">
+				> = {
+					googleSub,
+					emailVerified: true,
+				};
+				if (!existingByEmail.avatarUrl && input.avatarUrl) {
+					patch.avatarUrl = input.avatarUrl;
+				}
+				user = await existingByEmail.update(patch);
+			}
+		}
+
+		if (!user) {
+			const handle = await generateUniqueHandle(name, email);
+			user = await User.create({
+				name: name.slice(0, 255),
+				handle,
+				email,
+				emailVerified: true,
+				passwordHash: null,
+				googleSub,
+				avatarUrl: input.avatarUrl,
+			});
+		}
+
+		return createSessionForUser(user.toJSON(), {
+			userAgent: input.userAgent,
+			ipAddress: input.ipAddress,
+		});
+	},
 
 	getSessionByToken: withValidation(
 		sessionTokenSchema,

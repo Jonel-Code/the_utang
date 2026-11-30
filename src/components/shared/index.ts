@@ -44,6 +44,10 @@ export {
 	type DeskStatusToast,
 } from "./DeskStatusBar";
 export {
+	GoogleSignInButton,
+	type GoogleSignInButtonProps,
+} from "./GoogleSignInButton";
+export {
 	type LedgerHistoryFilter,
 	LedgerHistoryList,
 	type LedgerHistoryListProps,
@@ -87,13 +91,6 @@ export {
 	type LedgerRequestStatus,
 	type LedgerUpdateRequest,
 } from "./ledger.types";
-export { PaperModal, type PaperModalProps } from "./PaperModal";
-export { AuthPaperShell, type AuthPaperShellProps } from "./AuthPaperShell";
-export {
-	DeskStatusBar,
-	type DeskStatusBarProps,
-	type DeskStatusToast,
-} from "./DeskStatusBar";
 export { PaperModal, type PaperModalProps } from "./PaperModal";
 export {
 	PaperShaderCanvas,

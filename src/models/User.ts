@@ -13,6 +13,7 @@ export class User extends Model<typeof users> {
 	declare email: string;
 	declare emailVerified: boolean;
 	declare passwordHash: string | null;
+	declare googleSub: string | null;
 	declare avatarUrl: string | null;
 	declare readonly createdAt: Date;
 	declare updatedAt: Date;
@@ -23,6 +24,10 @@ export class User extends Model<typeof users> {
 
 	static findByHandle(handle: string): Promise<User | null> {
 		return User.where("handle", handle).first();
+	}
+
+	static findByGoogleSub(googleSub: string): Promise<User | null> {
+		return User.where("googleSub", googleSub).first();
 	}
 
 	/**

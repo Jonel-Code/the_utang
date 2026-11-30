@@ -122,3 +122,14 @@ export async function sha256Hex(value: string): Promise<string> {
 	const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
 	return toHex(new Uint8Array(digest));
 }
+
+/** Computes a base64url SHA-256 digest (used for OAuth 2.0 PKCE S256 challenges). */
+export async function sha256Base64Url(value: string): Promise<string> {
+	const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
+	return toBase64Url(new Uint8Array(digest));
+}
+
+/** Compares two UTF-8 strings in constant time (when lengths match). */
+export function constantTimeEqualStrings(a: string, b: string): boolean {
+	return constantTimeEqual(encoder.encode(a), encoder.encode(b));
+}
