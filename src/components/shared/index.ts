@@ -1,3 +1,4 @@
+export { AuthPaperShell, type AuthPaperShellProps } from "./AuthPaperShell";
 export {
 	type ControllerStore,
 	createControllerStore,
@@ -37,6 +38,11 @@ export {
 	useOptionalStoreSnapshot,
 	useStoreSelector,
 } from "./controllers";
+export {
+	DeskStatusBar,
+	type DeskStatusBarProps,
+	type DeskStatusToast,
+} from "./DeskStatusBar";
 export {
 	type LedgerHistoryFilter,
 	LedgerHistoryList,
@@ -81,9 +87,20 @@ export {
 	type LedgerRequestStatus,
 	type LedgerUpdateRequest,
 } from "./ledger.types";
+export { PaperModal, type PaperModalProps } from "./PaperModal";
+export { AuthPaperShell, type AuthPaperShellProps } from "./AuthPaperShell";
+export {
+	DeskStatusBar,
+	type DeskStatusBarProps,
+	type DeskStatusToast,
+} from "./DeskStatusBar";
+export { PaperModal, type PaperModalProps } from "./PaperModal";
 export {
 	PaperShaderCanvas,
 	type PaperShaderCanvasProps,
+	type PaperShaderReadyMode,
 	type PaperStyle,
+	warmPaperShaderEngine,
 } from "./PaperShaderCanvas";
 export { ReceiptPaper, type ReceiptPaperProps } from "./ReceiptPaper";
+export { PeerAvatar, type PeerAvatarProps } from "./utils/PeerAvatar";

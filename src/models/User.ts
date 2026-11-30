@@ -1,6 +1,6 @@
-import { eq, or } from "drizzle-orm";
+import { and, ilike, ne } from "drizzle-orm";
 import { Model } from "../orm/model.ts";
-import { contracts, transactions, users } from "../orm/schema.ts";
+import { users } from "../orm/schema.ts";
 import { Contract } from "./Contract.ts";
 import { Transaction } from "./Transaction.ts";
 
@@ -25,6 +25,25 @@ export class User extends Model<typeof users> {
 		return User.where("handle", handle).first();
 	}
 
+	/**
+	 * Search users by escaped handle prefix (`prefix%`), excluding the caller.
+	 * Handles are stored lowercase without a leading `@`.
+	 */
+	static searchByHandlePrefix(
+		excludeUserId: string,
+		escapedPrefix: string,
+		limit = 25,
+	): Promise<User[]> {
+		const pattern = `${escapedPrefix}%`;
+		return User.query()
+			.whereAnyRaw(
+				and(ne(users.id, excludeUserId), ilike(users.handle, pattern)),
+			)
+			.orderBy("handle", "asc")
+			.limit(limit)
+			.get();
+	}
+
 	contractsAsLender() {
 		return Contract.where("lenderId", this.id);
 	}
@@ -34,12 +53,7 @@ export class User extends Model<typeof users> {
 	}
 
 	contracts() {
-		const condition = or(
-			eq(contracts.lenderId, this.id),
-			eq(contracts.borrowerId, this.id),
-		);
-		const qb = Contract.query();
-		return condition ? qb.whereRaw(condition) : qb;
+		return Contract.forUser(this.id);
 	}
 
 	sentTransactions() {
@@ -51,11 +65,6 @@ export class User extends Model<typeof users> {
 	}
 
 	transactions() {
-		const condition = or(
-			eq(transactions.fromUserId, this.id),
-			eq(transactions.toUserId, this.id),
-		);
-		const qb = Transaction.query();
-		return condition ? qb.whereRaw(condition) : qb;
+		return Transaction.forUser(this.id);
 	}
 }

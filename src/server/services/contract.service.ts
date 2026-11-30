@@ -53,13 +53,26 @@ export const contractService = {
 		return contract.toJSON();
 	},
 
-	async getWithTransactions(id: string): Promise<{
+	async getWithTransactions(
+		id: string,
+		viewerUserId?: string,
+	): Promise<{
 		contract: ContractRecord;
 		transactions: TransactionRecord[];
 	}> {
 		const contract = await Contract.find(id);
 		if (!contract) {
 			throw new ServiceError("NOT_FOUND", `Contract "${id}" not found.`);
+		}
+		if (
+			viewerUserId &&
+			contract.lenderId !== viewerUserId &&
+			contract.borrowerId !== viewerUserId
+		) {
+			throw new ServiceError(
+				"FORBIDDEN",
+				"You do not have access to this contract.",
+			);
 		}
 		const txns = await contract.transactions().latest("occurredAt").get();
 		return {

@@ -27,7 +27,8 @@ export interface PeerManagerProviderProps {
 }
 
 /**
- * Scoped Store Provider for `/app/peers` (Context DI + `useSyncExternalStore`).
+ * Scoped Store Provider for `/app/peers` and `/app` peer widgets
+ * (Context DI + `useSyncExternalStore`).
  */
 export function PeerManagerProvider({
 	loaderData,
@@ -43,7 +44,9 @@ export function PeerManagerProvider({
 		}),
 	);
 
-	manager.setPeersChangedHandler(onPeersChanged);
+	useEffect(() => {
+		manager.setPeersChangedHandler(onPeersChanged);
+	}, [manager, onPeersChanged]);
 
 	useEffect(() => {
 		manager.syncFromLoader(loaderData);
@@ -60,6 +63,10 @@ export function PeerManagerProvider({
 			{children}
 		</PeerManagerContext.Provider>
 	);
+}
+
+export function useOptionalPeerManager(): PeerManagerStore | null {
+	return useContext(PeerManagerContext);
 }
 
 export function usePeerManager(): PeerManagerStore {

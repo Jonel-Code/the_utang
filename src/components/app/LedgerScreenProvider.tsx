@@ -38,6 +38,15 @@ export interface LedgerScreenProviderProps {
 	children: ReactNode;
 }
 
+/**
+ * Bridges ledger overview commits to `PeerManagerStore` so peer net balances
+ * update whenever a slip is created, approved, or paid.
+ *
+ * Loop-prevention invariant:
+ * - Peer mutations call `screen.refreshOverview()`, which commits with `{ notifyPeers: false }`.
+ * - Ledger mutations commit with `{ notifyPeers: true }`, which calls `peerManager.refresh()`.
+ * - `peerManager.refresh()` intentionally does NOT invoke `onPeersChanged`.
+ */
 function PeerOverviewSyncBridge() {
 	const screen = useLedgerScreen();
 	const peerManager = usePeerManager();
@@ -80,8 +89,10 @@ export function LedgerScreenProvider({
 		}),
 	);
 
-	// Keep sign-out callback up to date without recreating the store
-	screen.setSignedOutHandler(onSignedOut);
+	// Keep sign-out callback up to date without recreating the store.
+	useEffect(() => {
+		screen.setSignedOutHandler(onSignedOut);
+	}, [screen, onSignedOut]);
 
 	useEffect(() => {
 		screen.syncFromLoader(loaderData);

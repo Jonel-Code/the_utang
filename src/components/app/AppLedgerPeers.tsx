@@ -1,18 +1,22 @@
 import { useEffect, useMemo } from "react";
-import { usePeerManager, usePeerManagerShallow } from "#/components/peers";
 import {
-	type LedgerBlockedPeer,
-	type LedgerGeneratedInvite,
-	type LedgerPeer,
-	type LedgerPeerInvite,
-	type LedgerPeerRequest,
-	type LedgerPeerSearchResult,
-	LedgerPeersCard,
-} from "#/components/shared";
+	useDebouncedPeerSearch,
+	usePeerManager,
+	usePeerManagerShallow,
+} from "#/components/peers";
+import { LedgerPeersCard } from "#/components/shared";
 import {
 	useLedgerScreen,
 	useLedgerScreenShallow,
 } from "./LedgerScreenProvider";
+import {
+	toLedgerBlockedPeers,
+	toLedgerGeneratedInvite,
+	toLedgerPeerInvites,
+	toLedgerPeerRequests,
+	toLedgerPeers,
+	toLedgerSearchResults,
+} from "./peerViewAdapters";
 
 /**
  * Connects the shared `LedgerPeersCard` (torn Yellow Pages strip + on-demand
@@ -50,115 +54,43 @@ export function AppLedgerPeers() {
 		toast: s.toast,
 	}));
 
-	// Debounced live @handle search inside the Add peer tab
-	useEffect(() => {
-		const cleaned = searchQuery.trim().replace(/^@+/, "");
-		if (cleaned.length < 2) return;
-		const timer = window.setTimeout(() => {
-			void manager.search(searchQuery);
-		}, 180);
-		return () => {
-			window.clearTimeout(timer);
-		};
-	}, [searchQuery, manager]);
+	useDebouncedPeerSearch(manager, searchQuery, true);
 
-	// Surface peer action toasts through the single main-screen AppStatusBar
+	// Surface peer action toasts through the single main-screen AppStatusBar.
 	useEffect(() => {
 		if (!toast) return;
 		screen.showToast(toast.kind, toast.message);
 		manager.dismissToast();
 	}, [toast, screen, manager]);
 
-	const peers = useMemo<LedgerPeer[]>(
-		() =>
-			overview.accepted.map((item) => ({
-				id: item.peer.id,
-				connectionId: item.connectionId,
-				name: item.peer.name,
-				handle: item.peer.handle,
-				displayName: item.displayName,
-				nickname: item.nickname,
-				avatarUrl: item.peer.avatarUrl,
-				netBalance: item.netBalance,
-				totalCredits: item.totalCredits,
-				totalBorrowed: item.totalBorrowed,
-				openTabCount: item.openTabCount,
-				connectedAt: item.connectedAt,
-			})),
+	const peers = useMemo(
+		() => toLedgerPeers(overview.accepted),
 		[overview.accepted],
 	);
-
-	const incomingRequests = useMemo<LedgerPeerRequest[]>(
-		() =>
-			overview.incomingRequests.map((req) => ({
-				connectionId: req.connectionId,
-				peerId: req.peer.id,
-				name: req.peer.name,
-				handle: req.peer.handle,
-				direction: req.direction,
-				createdAt: req.createdAt,
-			})),
+	const incomingRequests = useMemo(
+		() => toLedgerPeerRequests(overview.incomingRequests),
 		[overview.incomingRequests],
 	);
-
-	const outgoingRequests = useMemo<LedgerPeerRequest[]>(
-		() =>
-			overview.outgoingRequests.map((req) => ({
-				connectionId: req.connectionId,
-				peerId: req.peer.id,
-				name: req.peer.name,
-				handle: req.peer.handle,
-				direction: req.direction,
-				createdAt: req.createdAt,
-			})),
+	const outgoingRequests = useMemo(
+		() => toLedgerPeerRequests(overview.outgoingRequests),
 		[overview.outgoingRequests],
 	);
-
-	const activeInvites = useMemo<LedgerPeerInvite[]>(
-		() =>
-			overview.invites.map((inv) => ({
-				id: inv.id,
-				inviteeLabel: inv.inviteeLabel,
-				expiresAt: inv.expiresAt,
-				status: inv.status,
-				expired: inv.expired,
-			})),
+	const activeInvites = useMemo(
+		() => toLedgerPeerInvites(overview.invites),
 		[overview.invites],
 	);
-
-	const blockedPeers = useMemo<LedgerBlockedPeer[]>(
-		() =>
-			overview.blocked.map((item) => ({
-				connectionId: item.connectionId,
-				peerId: item.peer.id,
-				name: item.peer.name,
-				handle: item.peer.handle,
-				blockedAt: item.blockedAt,
-			})),
+	const blockedPeers = useMemo(
+		() => toLedgerBlockedPeers(overview.blocked),
 		[overview.blocked],
 	);
-
-	const mappedSearchResults = useMemo<LedgerPeerSearchResult[]>(
-		() =>
-			searchResults.map((result) => ({
-				id: result.id,
-				name: result.name,
-				handle: result.handle,
-				relationship: result.relationship,
-				connectionId: result.connectionId,
-			})),
+	const mappedSearchResults = useMemo(
+		() => toLedgerSearchResults(searchResults),
 		[searchResults],
 	);
-
-	const mappedLatestInvite = useMemo<LedgerGeneratedInvite | null>(() => {
-		if (!latestInvite) return null;
-		return {
-			id: latestInvite.invite.id,
-			url: latestInvite.url,
-			inviteeLabel: latestInvite.invite.inviteeLabel,
-			expiresAt: latestInvite.invite.expiresAt,
-		};
-	}, [latestInvite]);
+	const mappedLatestInvite = useMemo(
+		() => toLedgerGeneratedInvite(latestInvite),
+		[latestInvite],
+	);
 
 	const copiedInviteId =
 		latestInvite !== null && copiedInviteToken === latestInvite.token

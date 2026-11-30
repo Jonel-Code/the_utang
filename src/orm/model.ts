@@ -173,6 +173,11 @@ export class QueryBuilder<
 		return this;
 	}
 
+	/**
+	 * Append an OR condition left-to-right: `((A AND B) OR C)`.
+	 * When mixing AND with grouped OR predicates, prefer `whereAnyColumn()` or `whereAnyRaw()`
+	 * so parentheses are explicit.
+	 */
 	orWhere<K extends ColumnKey<TTable>>(
 		column: K,
 		value: TableSelect<TTable>[K],
@@ -237,6 +242,33 @@ export class QueryBuilder<
 
 	whereRaw(sqlCondition: SQL): this {
 		this.conditions.push({ boolean: "and", sql: sqlCondition });
+		return this;
+	}
+
+	/**
+	 * Match rows where ANY of the given columns equals `value`, grouped in parentheses
+	 * so subsequent `.where(...)` clauses AND cleanly with it.
+	 */
+	whereAnyColumn<K extends ColumnKey<TTable>>(
+		columnKeys: readonly K[],
+		value: TableSelect<TTable>[K],
+	): this {
+		const checks = columnKeys.map((key) =>
+			eq(getColumn(this.table, key), value),
+		);
+		return this.whereAnyRaw(...checks);
+	}
+
+	/**
+	 * Add a parenthesized OR group of raw Drizzle SQL predicates, AND-ed with prior clauses.
+	 */
+	whereAnyRaw(...conditions: Array<SQL | undefined>): this {
+		const valid = conditions.filter((c): c is SQL => c !== undefined);
+		if (valid.length === 0) return this;
+		const grouped = valid.length === 1 ? valid[0] : or(...valid);
+		if (grouped) {
+			this.conditions.push({ boolean: "and", sql: grouped });
+		}
 		return this;
 	}
 
@@ -322,9 +354,14 @@ export class QueryBuilder<
 	}
 
 	async first(): Promise<TModel | null> {
-		this.limit(1);
-		const rows = await this.get();
-		return rows[0] ?? null;
+		const previousLimit = this.limitValue;
+		this.limitValue = 1;
+		try {
+			const rows = await this.get();
+			return rows[0] ?? null;
+		} finally {
+			this.limitValue = previousLimit;
+		}
 	}
 
 	async firstOrFail(): Promise<TModel> {
@@ -409,6 +446,18 @@ export class QueryBuilder<
 	}
 }
 
+/**
+ * Base ActiveRecord model over Drizzle ORM.
+ *
+ * Subclass rules:
+ * 1. Set `static override readonly table = <drizzleTable>`.
+ * 2. Declare column properties with `declare` (NOT plain class fields) — with
+ *    `useDefineForClassFields`, plain fields run after `super()` and overwrite hydrated values
+ *    with `undefined`.
+ * 3. `toJSON()` returns every column in the row (including sensitive fields like `passwordHash`).
+ *    Always project models through service DTO helpers (e.g. `toAuthUser`, `toUserSummary`)
+ *    before returning them from server functions.
+ */
 export abstract class Model<TTable extends PgTable> {
 	static readonly table: PgTable;
 	static readonly primaryKey: string = "id";
@@ -679,21 +728,34 @@ export abstract class Model<TTable extends PgTable> {
 		return (this as unknown as Record<string, unknown>)[this.ctor.primaryKey];
 	}
 
+	/**
+	 * Assign new attribute values onto this instance without mutating the persisted
+	 * `_attributes` snapshot, so `save()` can compute an accurate dirty diff.
+	 */
 	fill(values: Partial<TableInsert<TTable>>): this {
-		Object.assign(this._attributes, values);
 		Object.assign(this, values);
 		return this;
 	}
 
+	/**
+	 * Persist only columns whose values changed since the last load/save.
+	 * Skips the database UPDATE if no columns were modified.
+	 */
 	async save(): Promise<this> {
 		const pk = this.ctor.primaryKey;
 		const pkValue = this.getPrimaryKeyValue();
 		const dirtyPayload: Record<string, unknown> = {};
+		const self = this as unknown as Record<string, unknown>;
+		const snapshot = this._attributes as Record<string, unknown>;
 
-		for (const key of Object.keys(this._attributes)) {
-			if (key !== pk) {
-				dirtyPayload[key] = (this as unknown as Record<string, unknown>)[key];
+		for (const key of Object.keys(snapshot)) {
+			if (key !== pk && !Object.is(self[key], snapshot[key])) {
+				dirtyPayload[key] = self[key];
 			}
+		}
+
+		if (Object.keys(dirtyPayload).length === 0) {
+			return this;
 		}
 
 		const [updated] = await new QueryBuilder<TTable, this>(this.ctor)

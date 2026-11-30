@@ -35,6 +35,9 @@ export function getDb(): Database {
  */
 export function setDb(instance: Database | undefined) {
 	dbInstance = instance;
+	if (instance === undefined) {
+		sqlClient = undefined;
+	}
 }
 
 export * from "./orm/schema.ts";

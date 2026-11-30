@@ -51,10 +51,20 @@ export const transactionService = {
 		return rows.map((tx) => tx.toJSON());
 	},
 
-	async getById(id: string): Promise<TransactionRecord> {
+	async getById(id: string, viewerUserId?: string): Promise<TransactionRecord> {
 		const tx = await Transaction.find(id);
 		if (!tx) {
 			throw new ServiceError("NOT_FOUND", `Transaction "${id}" not found.`);
+		}
+		if (
+			viewerUserId &&
+			tx.fromUserId !== viewerUserId &&
+			tx.toUserId !== viewerUserId
+		) {
+			throw new ServiceError(
+				"FORBIDDEN",
+				"You do not have access to this transaction.",
+			);
 		}
 		return tx.toJSON();
 	},

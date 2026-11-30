@@ -1,7 +1,13 @@
 import { User } from "#/models/index.ts";
 import type { NewUserRecord, UserRecord } from "#/orm/index.ts";
 import { ServiceError } from "../errors.ts";
+import { normalizeHandle, validateHandle } from "./auth.helpers.ts";
 
+/**
+ * Low-level user CRUD service.
+ * Prefer `authService` for signup/profile flows and `peerService` for user search
+ * so handle validation, password hashing, and privacy rules stay consistent.
+ */
 export type PublicUserRecord = Omit<UserRecord, "passwordHash">;
 
 export type CreateUserInput = Pick<
@@ -36,20 +42,25 @@ export const userService = {
 	},
 
 	async findByHandle(handle: string): Promise<PublicUserRecord | null> {
-		const user = await User.findByHandle(handle.trim());
+		const user = await User.findByHandle(normalizeHandle(handle));
 		return user ? toPublicUser(user.toJSON()) : null;
 	},
 
 	async create(input: CreateUserInput): Promise<PublicUserRecord> {
 		const name = input.name.trim();
-		const handle = input.handle.trim().toLowerCase();
+		const { normalized: handle, error: handleError } = validateHandle(
+			input.handle,
+		);
 		const email = input.email.trim().toLowerCase();
 
-		if (!name || !handle || !email) {
+		if (!name || !email) {
 			throw new ServiceError(
 				"VALIDATION",
 				"Name, handle, and email are required.",
 			);
+		}
+		if (handleError) {
+			throw new ServiceError("VALIDATION", handleError);
 		}
 
 		const [existingEmail, existingHandle] = await Promise.all([

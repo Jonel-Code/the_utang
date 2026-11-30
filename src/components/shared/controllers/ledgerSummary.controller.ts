@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { SummaryBucket } from "../LedgerSummaryCard";
+import type { SummaryBucket } from "../ledger.types.ts";
 import { type ControllerStore, createControllerStore } from "./createStore.ts";
 
 export interface LedgerSummaryState {

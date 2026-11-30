@@ -1,18 +1,16 @@
 import { CheckCircle2, Plus } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "#/lib/utils";
 import {
 	type LedgerSummaryController,
 	useOptionalLedgerDeskController,
 	useOptionalStoreSnapshot,
 } from "./controllers";
-import { formatLedgerCurrency } from "./ledger.types";
+import { formatLedgerCurrency, type SummaryBucket } from "./ledger.types";
 import { ReceiptPaper } from "./ReceiptPaper";
+import { useIsomorphicLayoutEffect } from "./utils/dom";
 
-const useIsomorphicLayoutEffect =
-	typeof window !== "undefined" ? useLayoutEffect : useEffect;
-
-export type SummaryBucket = "all" | "credit" | "borrow";
+export type { SummaryBucket };
 
 export interface LedgerSummaryCardProps {
 	/** Optional external controller for scripting & configuring hooks outside JSX */

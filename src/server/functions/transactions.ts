@@ -1,51 +1,41 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { ServiceError } from "../errors.ts";
 import { requireAuthMiddleware } from "../middleware/auth.ts";
 import { transactionService } from "../services/transaction.service.ts";
+import { transactionStatusSchema, uuidSchema } from "./schemas.ts";
+import { withServiceErrorStatus } from "./withServiceErrorStatus.ts";
 
 const listTransactionsSchema = z
 	.object({
-		contractId: z.string().uuid().optional(),
-		status: z
-			.enum([
-				"pending",
-				"confirmed",
-				"settled",
-				"disputed",
-				"declined",
-				"cancelled",
-			])
-			.optional(),
+		contractId: uuidSchema.optional(),
+		status: transactionStatusSchema.optional(),
 	})
-	.optional();
+	.optional()
+	.default({});
 
 const transactionIdSchema = z.object({
-	id: z.string().uuid("Invalid transaction id."),
+	id: uuidSchema,
 });
 
 /** Scoped strictly to transactions where the authenticated caller is a participant. */
 export const listTransactionsFn = createServerFn({ method: "GET" })
 	.middleware([requireAuthMiddleware])
-	.validator((data: unknown) => listTransactionsSchema.parse(data) ?? {})
+	.validator((data: unknown) => listTransactionsSchema.parse(data))
 	.handler(({ data, context }) =>
-		transactionService.list({
-			userId: context.user.id,
-			contractId: data.contractId,
-			status: data.status,
-		}),
+		withServiceErrorStatus(() =>
+			transactionService.list({
+				userId: context.user.id,
+				contractId: data.contractId,
+				status: data.status,
+			}),
+		),
 	);
 
 export const getTransactionFn = createServerFn({ method: "GET" })
 	.middleware([requireAuthMiddleware])
 	.validator((data: unknown) => transactionIdSchema.parse(data))
-	.handler(async ({ data, context }) => {
-		const tx = await transactionService.getById(data.id);
-		if (tx.fromUserId !== context.user.id && tx.toUserId !== context.user.id) {
-			throw new ServiceError(
-				"FORBIDDEN",
-				"You do not have access to this transaction.",
-			);
-		}
-		return tx;
-	});
+	.handler(({ data, context }) =>
+		withServiceErrorStatus(() =>
+			transactionService.getById(data.id, context.user.id),
+		),
+	);

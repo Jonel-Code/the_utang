@@ -7,12 +7,13 @@ import {
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { useEffect } from "react";
-import { warmPaperShaderEngine } from "#/components/shared/PaperShaderCanvas";
+import { warmPaperShaderEngine } from "#/components/shared";
 import { getLocale } from "#/paraglide/runtime";
 import PostHogProvider from "../integrations/posthog/provider";
 
 import appCss from "../styles.css?url";
 
+// Keep storage key in sync with `THEME_STORAGE_KEY` in `src/components/app/ledgerScreen.store.ts`.
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('peer-borrow-theme');if(t==='dark'){document.documentElement.classList.add('dark');}else{document.documentElement.classList.remove('dark');}}catch(e){}})();`;
 
 export const Route = createRootRoute({
@@ -74,6 +75,7 @@ function GlobalNavigationProgress() {
 function RootDocument({ children }: { children: React.ReactNode }) {
 	useEffect(() => {
 		warmPaperShaderEngine();
+		// Marker waited on by Playwright E2E robots (`tests/e2e/robots/hydration.ts`) before clicking.
 		document.documentElement.dataset.hydrated = "true";
 	}, []);
 

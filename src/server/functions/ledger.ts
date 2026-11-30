@@ -2,13 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireAuthMiddleware } from "../middleware/auth.ts";
 import { ledgerService } from "../services/ledger.service.ts";
+import { transactionTypeSchema, uuidSchema } from "./schemas.ts";
 import { withServiceErrorStatus } from "./withServiceErrorStatus.ts";
-
-const uuidSchema = z.string().uuid("Invalid identifier.");
 
 const createLedgerRequestSchema = z.object({
 	toUserId: uuidSchema,
-	type: z.enum(["credit", "borrow", "repayment"]),
+	type: transactionTypeSchema,
 	amount: z
 		.number()
 		.finite()

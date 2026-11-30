@@ -24,7 +24,7 @@ uniform float uTornTop;
 uniform float uTicketNotches;
 uniform float uTearRoughness;
 uniform float uSeed;
-uniform float uPaperStyle; // 0 = receipt, 1 = sticky note, 2 = notebook page
+uniform float uPaperStyle; // 0 = receipt/yellowpages, 1 = sticky note, 2 = notebook page
 uniform float uIsDark; // 0 = light desk, 1 = dark desk
 uniform vec4 uPadding; // x: left, y: bottom, z: right, w: top (CSS px)
 uniform vec3 uBaseColor;

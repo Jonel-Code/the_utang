@@ -1,4 +1,4 @@
-export { Contract, Contracts } from "./Contract.ts";
+export { Contract } from "./Contract.ts";
 export { PeerConnection } from "./PeerConnection.ts";
 export { PeerInvite } from "./PeerInvite.ts";
 export { Session } from "./Session.ts";

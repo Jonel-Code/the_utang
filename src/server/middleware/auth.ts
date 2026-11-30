@@ -2,7 +2,11 @@ import { createMiddleware } from "@tanstack/react-start";
 import { setResponseStatus } from "@tanstack/react-start/server";
 import { clearSessionCookie, getSessionCookie } from "../auth/cookies.ts";
 import { ServiceError } from "../errors.ts";
-import { type AuthUser, authService } from "../services/auth.service.ts";
+import {
+	type AuthUser,
+	authService,
+	type SessionContext,
+} from "../services/auth.service.ts";
 
 export interface OptionalAuthContext {
 	user: AuthUser | null;
@@ -15,32 +19,40 @@ export interface RequiredAuthContext {
 }
 
 /**
+ * Shared cookie -> session resolution used by both optional and required auth middleware.
+ * Automatically clears stale or revoked session cookies.
+ */
+async function resolveSessionFromCookie(): Promise<{
+	hadCookie: boolean;
+	session: SessionContext | null;
+}> {
+	const rawToken = getSessionCookie();
+	if (!rawToken) {
+		return { hadCookie: false, session: null };
+	}
+
+	const session = await authService.getSessionByToken(rawToken);
+	if (!session) {
+		clearSessionCookie();
+		return { hadCookie: true, session: null };
+	}
+
+	return { hadCookie: true, session };
+}
+
+/**
  * Attaches the current authenticated user (or null) to server function context.
  * Automatically clears stale/invalid session cookies.
  */
 export const optionalAuthMiddleware = createMiddleware({
 	type: "function",
 }).server(async ({ next }) => {
-	let user: AuthUser | null = null;
-	let sessionId: string | null = null;
-
-	const rawToken = getSessionCookie();
-	if (rawToken) {
-		const session = await authService.getSessionByToken(rawToken);
-		if (session) {
-			user = session.user;
-			sessionId = session.sessionId;
-		} else {
-			clearSessionCookie();
-		}
-	}
-
-	return next({
-		context: {
-			user,
-			sessionId,
-		},
-	});
+	const { session } = await resolveSessionFromCookie();
+	const context: OptionalAuthContext = {
+		user: session?.user ?? null,
+		sessionId: session?.sessionId ?? null,
+	};
+	return next({ context });
 });
 
 /**
@@ -49,26 +61,20 @@ export const optionalAuthMiddleware = createMiddleware({
 export const requireAuthMiddleware = createMiddleware({
 	type: "function",
 }).server(async ({ next }) => {
-	const rawToken = getSessionCookie();
-	if (!rawToken) {
-		setResponseStatus(401);
-		throw new ServiceError("UNAUTHORIZED", "Please sign in to continue.");
-	}
-
-	const session = await authService.getSessionByToken(rawToken);
+	const { hadCookie, session } = await resolveSessionFromCookie();
 	if (!session) {
-		clearSessionCookie();
 		setResponseStatus(401);
 		throw new ServiceError(
 			"UNAUTHORIZED",
-			"Your session has expired. Please sign in again.",
+			hadCookie
+				? "Your session has expired. Please sign in again."
+				: "Please sign in to continue.",
 		);
 	}
 
-	return next({
-		context: {
-			user: session.user,
-			sessionId: session.sessionId,
-		},
-	});
+	const context: RequiredAuthContext = {
+		user: session.user,
+		sessionId: session.sessionId,
+	};
+	return next({ context });
 });

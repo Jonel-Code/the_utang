@@ -117,8 +117,14 @@ export class LedgerScreenStore {
 	private readonly gateway: LedgerScreenGateway;
 	private onSignedOut?: () => void;
 	private onOverviewCommitted?: () => void | Promise<void>;
+	/**
+	 * Holds server mutation results between Phase 1 (`handleRequestActionSubmit`)
+	 * and Phase 3 (`handleRequestActionComplete`) so the receipt exit animation
+	 * finishes before the fresh overview commits to the notebook.
+	 */
 	private readonly bufferedActions = new Map<string, BufferedActionResult>();
 	private toastTimer: ReturnType<typeof setTimeout> | null = null;
+	/** Guards `syncFromLoader` against overwriting local mutations on unrelated re-renders. */
 	private lastSyncedOverview: LedgerOverviewData;
 
 	constructor(options: LedgerScreenStoreOptions) {
@@ -300,6 +306,10 @@ export class LedgerScreenStore {
 		}
 	};
 
+	/**
+	 * Creates a new pending ledger slip. Intentionally rethrows errors so
+	 * `NewEntryDialog` can render inline validation/server alerts inside the modal.
+	 */
 	readonly createEntry = async (payload: CreateEntryPayload): Promise<void> => {
 		this.setDialogSubmitting(true, "Sending slip…");
 		try {
@@ -320,6 +330,10 @@ export class LedgerScreenStore {
 		}
 	};
 
+	/**
+	 * Records a partial or full repayment. Intentionally rethrows errors so
+	 * `EntryDetailDialog` can display inline alerts inside the modal.
+	 */
 	readonly recordPayment = async (
 		payload: RecordPaymentPayload,
 	): Promise<void> => {

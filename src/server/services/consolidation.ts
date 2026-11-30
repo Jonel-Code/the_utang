@@ -3,7 +3,16 @@ import type {
 	LedgerEntryType,
 	LedgerHistoryEntry,
 	LedgerPartialPayment,
-} from "#/components/shared/ledger.types.ts";
+} from "#/domain/ledger.types.ts";
+import {
+	MONEY_EPSILON,
+	makeFifoSplitPaymentId,
+	roundMoney,
+	toIso,
+	toMoney,
+} from "./shared.ts";
+
+export { roundMoney };
 
 export interface ConsolidatableTransaction {
 	id: string;
@@ -53,19 +62,17 @@ interface LoanSlot {
 	tx: ConsolidatableTransaction;
 	viewType: "credit" | "borrow";
 	originalAmount: number;
+	/** Authoritative remaining balance after Pass 1 (confirmed entries only). */
 	remaining: number;
+	/** Preview remaining balance after Pass 2 (confirmed + pending entries). */
 	projectedRemaining: number;
 	payments: LedgerPartialPayment[];
 }
 
-export function roundMoney(value: number): number {
-	return Math.round(value * 100) / 100;
-}
-
-function toIso(date: Date | string): string {
-	return date instanceof Date
-		? date.toISOString()
-		: new Date(date).toISOString();
+interface StandaloneRepayment {
+	tx: ConsolidatableTransaction;
+	unappliedAmount: number;
+	isOutgoing: boolean;
 }
 
 function toTimestamp(date?: Date | string): number {
@@ -73,6 +80,11 @@ function toTimestamp(date?: Date | string): number {
 	return date instanceof Date ? date.getTime() : Date.parse(date);
 }
 
+/**
+ * Translates a transaction's stored `type` (from `fromUserId`'s perspective) into
+ * what `viewerId` sees: a counterparty's `"credit"` is the viewer's `"borrow"`,
+ * and vice versa. Repayments stay `"repayment"`.
+ */
 export function viewTypeForUser(
 	tx: Pick<ConsolidatableTransaction, "fromUserId" | "toUserId" | "type">,
 	viewerId: string,
@@ -98,37 +110,176 @@ function sortChronologically(
 }
 
 /**
- * Replays all transactions between `activeUserId` and a single `counterparty`
- * in two passes:
- *
- * Pass 1 (Confirmed): Replays confirmed/settled/disputed transactions in
- * chronological order, consolidating both direct repayments and opposite-direction
- * loans (bilateral netting, FIFO) to compute authoritative balances.
- *
- * Pass 2 (Pending projection): Projects pending/unverified repayments and
- * opposite-direction loans onto currently open obligations so users can see
- * pending payments in their history and what will remain once accepted, without
- * mutating confirmed balances or prematurely settling loans.
+ * A loan marked `settled` WITH recorded repayments on its contract starts at full
+ * `amount` so chronological replay can attach those repayments and decrement it to 0.
+ * A loan marked `settled` WITHOUT recorded repayments (manually settled) starts at 0
+ * so it never absorbs future opposite-direction offsets.
  */
-export function consolidatePairTransactions(
-	activeUserId: string,
-	counterparty: CounterpartyInfo,
-	pairTxns: ConsolidatableTransaction[],
-): ConsolidatedPairResult {
-	const activeTxns = sortChronologically(
-		pairTxns.filter(
-			(tx) =>
-				tx.status === "confirmed" ||
-				tx.status === "settled" ||
-				tx.status === "disputed",
-		),
-	);
-	const pendingTxns = sortChronologically(
-		pairTxns.filter((tx) => tx.status === "pending"),
-	);
+function computeInitialLoanRemaining(
+	tx: ConsolidatableTransaction,
+	amount: number,
+	contractsWithRepayments: ReadonlySet<string>,
+): number {
+	const manuallySettledWithoutRepayment =
+		tx.status === "settled" &&
+		(!tx.contractId || !contractsWithRepayments.has(tx.contractId));
+	return manuallySettledWithoutRepayment ? 0 : amount;
+}
 
-	// Track contracts that have explicit repayments so already-settled loans without
-	// recorded repayments never absorb future opposite-direction offsets.
+/**
+ * Applies a repayment to a FIFO queue of same-direction open loans:
+ * 1. Explicit `contractId` match first (if any).
+ * 2. Remaining amount across oldest open loans in FIFO order.
+ *
+ * Used by both Pass 1 (`mode = "confirmed"`, mutating `loan.remaining`) and
+ * Pass 2 (`mode = "pending"`, mutating `loan.projectedRemaining`).
+ */
+function applyRepaymentToQueue(
+	targetQueue: LoanSlot[],
+	tx: ConsolidatableTransaction,
+	amount: number,
+	mode: "confirmed" | "pending",
+): { appliedCount: number; leftover: number } {
+	const isPending = mode === "pending";
+	const balanceField = isPending ? "projectedRemaining" : "remaining";
+	let leftover = amount;
+	let appliedCount = 0;
+
+	const recordAllocation = (loan: LoanSlot, fallbackNote?: string) => {
+		const available = loan[balanceField];
+		if (leftover <= MONEY_EPSILON || available <= MONEY_EPSILON) return;
+
+		const applied = roundMoney(Math.min(leftover, available));
+		if (applied <= 0) return;
+
+		loan[balanceField] = roundMoney(available - applied);
+		leftover = roundMoney(leftover - applied);
+		appliedCount += 1;
+
+		const paymentId =
+			appliedCount === 1
+				? isPending
+					? `pending-${tx.id}`
+					: tx.id
+				: makeFifoSplitPaymentId(tx.id, loan.tx.id, isPending);
+
+		loan.payments.push({
+			id: paymentId,
+			amount: applied,
+			paidAt: toIso(tx.occurredAt),
+			note: tx.note || fallbackNote,
+			kind: "payment",
+			status: mode,
+			...(isPending ? { sourceRequestId: tx.id } : {}),
+		});
+	};
+
+	if (tx.contractId) {
+		const linkedLoan = targetQueue.find(
+			(loan) =>
+				loan.tx.contractId === tx.contractId &&
+				loan[balanceField] > MONEY_EPSILON,
+		);
+		if (linkedLoan) {
+			recordAllocation(linkedLoan, undefined);
+		}
+	}
+
+	const fifoFallbackNote = isPending
+		? "Pending payment"
+		: "Consolidated payment";
+	for (const loan of targetQueue) {
+		if (leftover <= MONEY_EPSILON) break;
+		recordAllocation(loan, fifoFallbackNote);
+	}
+
+	return { appliedCount, leftover };
+}
+
+/**
+ * Pass 1 bilateral netting: offsets a newly confirmed loan against open opposite-direction
+ * loans (FIFO) and records symmetrical `"offset"` entries on both loans.
+ */
+function applyConfirmedBilateralOffset(
+	oppositeQueue: LoanSlot[],
+	newLoan: LoanSlot,
+): number {
+	let offsetTotal = 0;
+
+	for (const opp of oppositeQueue) {
+		if (newLoan.remaining <= MONEY_EPSILON) break;
+		if (opp.remaining <= MONEY_EPSILON) continue;
+
+		const offset = roundMoney(Math.min(newLoan.remaining, opp.remaining));
+		if (offset <= 0) continue;
+
+		opp.remaining = roundMoney(opp.remaining - offset);
+		newLoan.remaining = roundMoney(newLoan.remaining - offset);
+		offsetTotal = roundMoney(offsetTotal + offset);
+
+		opp.payments.push({
+			id: `offset-${opp.tx.id}-${newLoan.tx.id}`,
+			amount: offset,
+			paidAt: toIso(newLoan.tx.occurredAt),
+			note: newLoan.tx.note
+				? `Offset by ${newLoan.tx.note}`
+				: "Offset by counter-entry",
+			kind: "offset",
+			status: "confirmed",
+		});
+
+		newLoan.payments.push({
+			id: `offset-${newLoan.tx.id}-${opp.tx.id}`,
+			amount: offset,
+			paidAt: toIso(newLoan.tx.occurredAt),
+			note: opp.tx.note
+				? `Offset against ${opp.tx.note}`
+				: "Offset against open tab",
+			kind: "offset",
+			status: "confirmed",
+		});
+	}
+
+	return offsetTotal;
+}
+
+/**
+ * Pass 2 pending netting: previews how an unverified counter-loan will offset
+ * existing open obligations without altering confirmed balances.
+ */
+function projectPendingCounterLoanOffset(
+	oppositeQueue: LoanSlot[],
+	tx: ConsolidatableTransaction,
+	amount: number,
+): void {
+	let leftover = amount;
+
+	for (const opp of oppositeQueue) {
+		if (leftover <= MONEY_EPSILON) break;
+		if (opp.projectedRemaining <= MONEY_EPSILON) continue;
+
+		const offset = roundMoney(Math.min(leftover, opp.projectedRemaining));
+		if (offset <= 0) continue;
+
+		opp.projectedRemaining = roundMoney(opp.projectedRemaining - offset);
+		leftover = roundMoney(leftover - offset);
+
+		opp.payments.push({
+			id: `pending-offset-${opp.tx.id}-${tx.id}`,
+			amount: offset,
+			paidAt: toIso(tx.occurredAt),
+			note: tx.note ? `Pending offset · ${tx.note}` : "Pending counter-entry",
+			kind: "offset",
+			status: "pending",
+			sourceRequestId: tx.id,
+		});
+	}
+}
+
+function replayConfirmedTransactions(
+	activeUserId: string,
+	activeTxns: ConsolidatableTransaction[],
+) {
 	const contractsWithRepayments = new Set<string>();
 	for (const tx of activeTxns) {
 		if (tx.type === "repayment" && tx.contractId) {
@@ -136,77 +287,30 @@ export function consolidatePairTransactions(
 		}
 	}
 
-	// Open obligation queues in FIFO order (oldest first)
 	const openCredits: LoanSlot[] = []; // counterparty owes activeUser
 	const openBorrows: LoanSlot[] = []; // activeUser owes counterparty
 	const allLoans: LoanSlot[] = [];
-	const standaloneRepayments: Array<{
-		tx: ConsolidatableTransaction;
-		unappliedAmount: number;
-		isOutgoing: boolean;
-	}> = [];
-
+	const standaloneRepayments: StandaloneRepayment[] = [];
 	let consolidatedOffsetAmount = 0;
 
 	for (const tx of activeTxns) {
-		const amount = roundMoney(Number(tx.amount));
+		const amount = toMoney(tx.amount);
 		if (!Number.isFinite(amount) || amount <= 0) continue;
 
 		const viewType = viewTypeForUser(tx, activeUserId);
 
 		if (viewType === "repayment") {
 			const isOutgoing = tx.fromUserId === activeUserId;
-			// Outgoing repayment (activeUser paid counterparty) reduces activeUser's borrows.
-			// Incoming repayment (counterparty paid activeUser) reduces activeUser's credits.
+			// Outgoing repayment (activeUser paid counterparty) reduces borrows;
+			// incoming repayment (counterparty paid activeUser) reduces credits.
 			const targetQueue = isOutgoing ? openBorrows : openCredits;
-			let leftover = amount;
-			let appliedCount = 0;
+			const { appliedCount, leftover } = applyRepaymentToQueue(
+				targetQueue,
+				tx,
+				amount,
+				"confirmed",
+			);
 
-			// 1. Prefer an explicit contractId match first
-			if (tx.contractId) {
-				const linkedLoan = targetQueue.find(
-					(loan) =>
-						loan.tx.contractId === tx.contractId && loan.remaining > 0.001,
-				);
-				if (linkedLoan) {
-					const applied = roundMoney(Math.min(leftover, linkedLoan.remaining));
-					if (applied > 0) {
-						linkedLoan.remaining = roundMoney(linkedLoan.remaining - applied);
-						leftover = roundMoney(leftover - applied);
-						appliedCount += 1;
-						linkedLoan.payments.push({
-							id: tx.id,
-							amount: applied,
-							paidAt: toIso(tx.occurredAt),
-							note: tx.note || undefined,
-							kind: "payment",
-							status: "confirmed",
-						});
-					}
-				}
-			}
-
-			// 2. Apply any remaining repayment FIFO across other open obligations in the same direction
-			for (const loan of targetQueue) {
-				if (leftover <= 0.001) break;
-				if (loan.remaining <= 0.001) continue;
-				const applied = roundMoney(Math.min(leftover, loan.remaining));
-				if (applied <= 0) continue;
-
-				loan.remaining = roundMoney(loan.remaining - applied);
-				leftover = roundMoney(leftover - applied);
-				appliedCount += 1;
-				loan.payments.push({
-					id: appliedCount === 1 ? tx.id : `${tx.id}-fifo-${loan.tx.id}`,
-					amount: applied,
-					paidAt: toIso(tx.occurredAt),
-					note: tx.note || "Consolidated payment",
-					kind: "payment",
-					status: "confirmed",
-				});
-			}
-
-			// Keep as a standalone history row only if no open loan existed to absorb it
 			if (appliedCount === 0) {
 				standaloneRepayments.push({
 					tx,
@@ -217,53 +321,25 @@ export function consolidatePairTransactions(
 			continue;
 		}
 
-		// Loan transaction ("credit" or "borrow"): offset against opposite-direction open loans first
-		const manuallySettledWithoutRepayment =
-			tx.status === "settled" &&
-			(!tx.contractId || !contractsWithRepayments.has(tx.contractId));
-
+		const initialRemaining = computeInitialLoanRemaining(
+			tx,
+			amount,
+			contractsWithRepayments,
+		);
 		const newLoan: LoanSlot = {
 			tx,
 			viewType,
 			originalAmount: amount,
-			remaining: manuallySettledWithoutRepayment ? 0 : amount,
-			projectedRemaining: manuallySettledWithoutRepayment ? 0 : amount,
+			remaining: initialRemaining,
+			projectedRemaining: initialRemaining,
 			payments: [],
 		};
 
 		const oppositeQueue = viewType === "credit" ? openBorrows : openCredits;
-
-		for (const opp of oppositeQueue) {
-			if (newLoan.remaining <= 0.001) break;
-			if (opp.remaining <= 0.001) continue;
-
-			const offset = roundMoney(Math.min(newLoan.remaining, opp.remaining));
-			if (offset <= 0) continue;
-
-			opp.remaining = roundMoney(opp.remaining - offset);
-			newLoan.remaining = roundMoney(newLoan.remaining - offset);
-			consolidatedOffsetAmount = roundMoney(consolidatedOffsetAmount + offset);
-
-			opp.payments.push({
-				id: `offset-${opp.tx.id}-${tx.id}`,
-				amount: offset,
-				paidAt: toIso(tx.occurredAt),
-				note: tx.note ? `Offset by ${tx.note}` : "Offset by counter-entry",
-				kind: "offset",
-				status: "confirmed",
-			});
-
-			newLoan.payments.push({
-				id: `offset-${tx.id}-${opp.tx.id}`,
-				amount: offset,
-				paidAt: toIso(tx.occurredAt),
-				note: opp.tx.note
-					? `Offset against ${opp.tx.note}`
-					: "Offset against open tab",
-				kind: "offset",
-				status: "confirmed",
-			});
-		}
+		consolidatedOffsetAmount = roundMoney(
+			consolidatedOffsetAmount +
+				applyConfirmedBilateralOffset(oppositeQueue, newLoan),
+		);
 
 		allLoans.push(newLoan);
 		if (viewType === "credit") {
@@ -273,8 +349,22 @@ export function consolidatePairTransactions(
 		}
 	}
 
-	// Pass 2: Project pending/unverified repayments and counter-loans onto open loans
-	// without changing confirmed `remaining`, totals, or settlement status.
+	return {
+		openCredits,
+		openBorrows,
+		allLoans,
+		standaloneRepayments,
+		consolidatedOffsetAmount,
+	};
+}
+
+function projectPendingTransactions(
+	activeUserId: string,
+	pendingTxns: ConsolidatableTransaction[],
+	allLoans: LoanSlot[],
+	openCredits: LoanSlot[],
+	openBorrows: LoanSlot[],
+): void {
 	for (const loan of allLoans) {
 		loan.projectedRemaining =
 			loan.tx.status === "settled"
@@ -283,7 +373,7 @@ export function consolidatePairTransactions(
 	}
 
 	for (const tx of pendingTxns) {
-		const amount = roundMoney(Number(tx.amount));
+		const amount = toMoney(tx.amount);
 		if (!Number.isFinite(amount) || amount <= 0) continue;
 
 		const viewType = viewTypeForUser(tx, activeUserId);
@@ -291,89 +381,21 @@ export function consolidatePairTransactions(
 		if (viewType === "repayment") {
 			const isOutgoing = tx.fromUserId === activeUserId;
 			const targetQueue = isOutgoing ? openBorrows : openCredits;
-			let leftover = amount;
-			let appliedCount = 0;
-
-			if (tx.contractId) {
-				const linkedLoan = targetQueue.find(
-					(loan) =>
-						loan.tx.contractId === tx.contractId &&
-						loan.projectedRemaining > 0.001,
-				);
-				if (linkedLoan) {
-					const applied = roundMoney(
-						Math.min(leftover, linkedLoan.projectedRemaining),
-					);
-					if (applied > 0) {
-						linkedLoan.projectedRemaining = roundMoney(
-							linkedLoan.projectedRemaining - applied,
-						);
-						leftover = roundMoney(leftover - applied);
-						appliedCount += 1;
-						linkedLoan.payments.push({
-							id: `pending-${tx.id}`,
-							amount: applied,
-							paidAt: toIso(tx.occurredAt),
-							note: tx.note || undefined,
-							kind: "payment",
-							status: "pending",
-							sourceRequestId: tx.id,
-						});
-					}
-				}
-			}
-
-			for (const loan of targetQueue) {
-				if (leftover <= 0.001) break;
-				if (loan.projectedRemaining <= 0.001) continue;
-				const applied = roundMoney(Math.min(leftover, loan.projectedRemaining));
-				if (applied <= 0) continue;
-
-				loan.projectedRemaining = roundMoney(loan.projectedRemaining - applied);
-				leftover = roundMoney(leftover - applied);
-				appliedCount += 1;
-				loan.payments.push({
-					id:
-						appliedCount === 1
-							? `pending-${tx.id}`
-							: `pending-${tx.id}-fifo-${loan.tx.id}`,
-					amount: applied,
-					paidAt: toIso(tx.occurredAt),
-					note: tx.note || "Pending payment",
-					kind: "payment",
-					status: "pending",
-					sourceRequestId: tx.id,
-				});
-			}
+			applyRepaymentToQueue(targetQueue, tx, amount, "pending");
 			continue;
 		}
 
-		// Pending opposite-direction loan previews its cross-transaction offset on open obligations
 		const oppositeQueue = viewType === "credit" ? openBorrows : openCredits;
-		let leftover = amount;
-
-		for (const opp of oppositeQueue) {
-			if (leftover <= 0.001) break;
-			if (opp.projectedRemaining <= 0.001) continue;
-
-			const offset = roundMoney(Math.min(leftover, opp.projectedRemaining));
-			if (offset <= 0) continue;
-
-			opp.projectedRemaining = roundMoney(opp.projectedRemaining - offset);
-			leftover = roundMoney(leftover - offset);
-
-			opp.payments.push({
-				id: `pending-offset-${opp.tx.id}-${tx.id}`,
-				amount: offset,
-				paidAt: toIso(tx.occurredAt),
-				note: tx.note ? `Pending offset · ${tx.note}` : "Pending counter-entry",
-				kind: "offset",
-				status: "pending",
-				sourceRequestId: tx.id,
-			});
-		}
+		projectPendingCounterLoanOffset(oppositeQueue, tx, amount);
 	}
+}
 
+function buildConsolidatedOutput(
+	counterparty: CounterpartyInfo,
+	allLoans: LoanSlot[],
+	standaloneRepayments: StandaloneRepayment[],
+	consolidatedOffsetAmount: number,
+): ConsolidatedPairResult {
 	const history: LedgerHistoryEntry[] = [];
 	const openLoans: ConsolidatedLoanSummary[] = [];
 	let totalCredits = 0;
@@ -402,7 +424,7 @@ export function consolidatePairTransactions(
 		const effectiveStatus: LedgerEntryStatus =
 			loan.tx.status === "disputed"
 				? "disputed"
-				: remainingAmount <= 0.001
+				: remainingAmount <= MONEY_EPSILON
 					? "settled"
 					: "confirmed";
 
@@ -444,7 +466,7 @@ export function consolidatePairTransactions(
 	}
 
 	for (const rep of standaloneRepayments) {
-		const amount = roundMoney(Number(rep.tx.amount));
+		const amount = toMoney(rep.tx.amount);
 		if (rep.isOutgoing) {
 			totalBorrowed = roundMoney(Math.max(0, totalBorrowed - amount));
 		} else {
@@ -470,4 +492,58 @@ export function consolidatePairTransactions(
 		totalBorrowed,
 		consolidatedOffsetAmount,
 	};
+}
+
+/**
+ * Replays all transactions between `activeUserId` and a single `counterparty`
+ * in two passes:
+ *
+ * Pass 1 (Confirmed): Replays confirmed/settled/disputed transactions in
+ * chronological order, consolidating both direct repayments and opposite-direction
+ * loans (bilateral netting, FIFO) to compute authoritative balances.
+ *
+ * Pass 2 (Pending projection): Projects pending/unverified repayments and
+ * opposite-direction loans onto currently open obligations so users can see
+ * pending payments in their history and what will remain once accepted, without
+ * mutating confirmed balances or prematurely settling loans.
+ */
+export function consolidatePairTransactions(
+	activeUserId: string,
+	counterparty: CounterpartyInfo,
+	pairTxns: ConsolidatableTransaction[],
+): ConsolidatedPairResult {
+	const activeTxns = sortChronologically(
+		pairTxns.filter(
+			(tx) =>
+				tx.status === "confirmed" ||
+				tx.status === "settled" ||
+				tx.status === "disputed",
+		),
+	);
+	const pendingTxns = sortChronologically(
+		pairTxns.filter((tx) => tx.status === "pending"),
+	);
+
+	const {
+		openCredits,
+		openBorrows,
+		allLoans,
+		standaloneRepayments,
+		consolidatedOffsetAmount,
+	} = replayConfirmedTransactions(activeUserId, activeTxns);
+
+	projectPendingTransactions(
+		activeUserId,
+		pendingTxns,
+		allLoans,
+		openCredits,
+		openBorrows,
+	);
+
+	return buildConsolidatedOutput(
+		counterparty,
+		allLoans,
+		standaloneRepayments,
+		consolidatedOffsetAmount,
+	);
 }

@@ -6,10 +6,12 @@ export {
 export {
 	PeerManagerProvider,
 	type PeerManagerProviderProps,
+	useOptionalPeerManager,
 	usePeerManager,
 	usePeerManagerSelector,
 	usePeerManagerShallow,
 } from "./PeerManagerProvider";
+export { PeersDirectoryScreen } from "./PeersDirectoryScreen";
 export {
 	defaultPeerManagerGateway,
 	type PeerManagerGateway,
@@ -24,3 +26,4 @@ export {
 	type PeerManagerStoreOptions,
 	type PeerToast,
 } from "./peerManager.store";
+export { useDebouncedPeerSearch } from "./useDebouncedPeerSearch";

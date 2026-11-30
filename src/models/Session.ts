@@ -22,6 +22,16 @@ export class Session extends Model<typeof sessions> {
 		return Session.where("userId", userId);
 	}
 
+	/** Revoke every session belonging to `userId` except `keepSessionId` in a single DELETE. */
+	static revokeOthersForUser(
+		userId: string,
+		keepSessionId: string,
+	): Promise<number> {
+		return Session.where("userId", userId)
+			.where("id", "!=", keepSessionId)
+			.delete();
+	}
+
 	user(): Promise<User | null> {
 		return User.find(this.userId);
 	}

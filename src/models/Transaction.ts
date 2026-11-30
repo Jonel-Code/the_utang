@@ -1,4 +1,4 @@
-import { eq, or } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Model } from "../orm/model.ts";
 import {
 	type TransactionStatus,
@@ -37,23 +37,32 @@ export class Transaction extends Model<typeof transactions> {
 	}
 
 	static forUser(userId: string) {
-		const condition = or(
-			eq(transactions.fromUserId, userId),
-			eq(transactions.toUserId, userId),
+		return Transaction.query().whereAnyColumn(
+			["fromUserId", "toUserId"],
+			userId,
 		);
-		const qb = Transaction.query();
-		return condition ? qb.whereRaw(condition) : qb;
 	}
 
+	/** Match transactions exchanged in either direction between `userA` and `userB`. */
+	static betweenUsers(userA: string, userB: string) {
+		return Transaction.query().whereAnyRaw(
+			and(eq(transactions.fromUserId, userA), eq(transactions.toUserId, userB)),
+			and(eq(transactions.fromUserId, userB), eq(transactions.toUserId, userA)),
+		);
+	}
+
+	/** Loads the linked contract row (issues a DB query; avoid inside loops). */
 	contract(): Promise<Contract | null> {
 		if (!this.contractId) return Promise.resolve(null);
 		return Contract.find(this.contractId);
 	}
 
+	/** Loads the sender row (issues a DB query; avoid inside loops). */
 	fromUser(): Promise<User | null> {
 		return User.find(this.fromUserId);
 	}
 
+	/** Loads the recipient row (issues a DB query; avoid inside loops). */
 	toUser(): Promise<User | null> {
 		return User.find(this.toUserId);
 	}

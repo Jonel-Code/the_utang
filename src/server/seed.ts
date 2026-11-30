@@ -1,8 +1,142 @@
 import { Contract, PeerConnection, Transaction, User } from "#/models/index.ts";
+import type { ContractStatus, TransactionStatus } from "#/orm/index.ts";
 import { hashPassword } from "./auth/crypto.ts";
 import { canonicalPair } from "./services/peer.helpers.ts";
 
 export const DEMO_USER_PASSWORD = "password123";
+
+type DemoHandle = "alex" | "maya" | "devon" | "elena" | "samir" | "noah";
+
+const DEMO_USERS: ReadonlyArray<{
+	name: string;
+	handle: DemoHandle;
+	email: string;
+}> = [
+	{ name: "Alex Rivera", handle: "alex", email: "alex@peerborrow.local" },
+	{ name: "Maya Lin", handle: "maya", email: "maya@peerborrow.local" },
+	{ name: "Devon Brooks", handle: "devon", email: "devon@peerborrow.local" },
+	{ name: "Elena Cruz", handle: "elena", email: "elena@peerborrow.local" },
+	{ name: "Samir Patel", handle: "samir", email: "samir@peerborrow.local" },
+	{ name: "Noah Kim", handle: "noah", email: "noah@peerborrow.local" },
+];
+
+interface LoanFixture {
+	lender: DemoHandle;
+	borrower: DemoHandle;
+	title: string;
+	terms?: string;
+	amount: number;
+	contractStatus: ContractStatus;
+	loanStatus: TransactionStatus;
+	daysAgo: [days: number, hours?: number];
+	repayments?: ReadonlyArray<{
+		amount: number;
+		note: string;
+		status: TransactionStatus;
+		daysAgo: [days: number, hours?: number];
+	}>;
+}
+
+const DEMO_LOANS: readonly LoanFixture[] = [
+	{
+		lender: "alex",
+		borrower: "maya",
+		title: "Weekend cabin split",
+		terms: "Pay back whenever convenient",
+		amount: 100,
+		contractStatus: "active",
+		loanStatus: "confirmed",
+		daysAgo: [5, 3],
+		repayments: [
+			{
+				amount: 25,
+				note: "Coffee & pastries",
+				status: "settled",
+				daysAgo: [4, 1],
+			},
+			{
+				amount: 50,
+				note: "Sent via transfer",
+				status: "settled",
+				daysAgo: [2, 4],
+			},
+		],
+	},
+	{
+		lender: "alex",
+		borrower: "devon",
+		title: "Board game night & snacks",
+		amount: 85,
+		contractStatus: "active",
+		loanStatus: "confirmed",
+		daysAgo: [6, 2],
+		repayments: [
+			{
+				amount: 25,
+				note: "Board game night — first chunk",
+				status: "pending",
+				daysAgo: [0, 4],
+			},
+		],
+	},
+	{
+		lender: "alex",
+		borrower: "devon",
+		title: "Concert tickets",
+		amount: 60,
+		contractStatus: "settled",
+		loanStatus: "settled",
+		daysAgo: [9, 5],
+		repayments: [
+			{ amount: 60, note: "Paid in full", status: "settled", daysAgo: [3, 2] },
+		],
+	},
+	{
+		lender: "alex",
+		borrower: "elena",
+		title: "Road trip gas & snacks",
+		amount: 65,
+		contractStatus: "active",
+		loanStatus: "confirmed",
+		daysAgo: [8, 1],
+	},
+	{
+		lender: "samir",
+		borrower: "alex",
+		title: "Pizza & drinks",
+		amount: 38.5,
+		contractStatus: "active",
+		loanStatus: "confirmed",
+		daysAgo: [4, 6],
+	},
+	{
+		lender: "noah",
+		borrower: "alex",
+		title: "Matcha & croissants",
+		amount: 22,
+		contractStatus: "active",
+		loanStatus: "confirmed",
+		daysAgo: [7, 2],
+	},
+	{
+		lender: "maya",
+		borrower: "alex",
+		title: "Ramen & boba night",
+		amount: 45,
+		contractStatus: "draft",
+		loanStatus: "pending",
+		daysAgo: [0, 2],
+	},
+	{
+		lender: "alex",
+		borrower: "elena",
+		title: "Parking & tolls split",
+		amount: 32.5,
+		contractStatus: "draft",
+		loanStatus: "pending",
+		daysAgo: [0, 7],
+	},
+];
 
 let seedPromise: Promise<void> | null = null;
 
@@ -21,60 +155,37 @@ export async function ensureSeeded(): Promise<void> {
 	return seedPromise;
 }
 
-async function runSeedIfEmpty(): Promise<void> {
-	const existing = await User.query().limit(1).get();
-	if (existing.length > 0) return;
-
+async function seedDemoUsers(): Promise<Record<DemoHandle, User>> {
 	const passwordHash = await hashPassword(DEMO_USER_PASSWORD);
+	const created = await Promise.all(
+		DEMO_USERS.map((fixture) =>
+			User.create({
+				...fixture,
+				emailVerified: true,
+				passwordHash,
+			}),
+		),
+	);
 
-	const [alex, maya, devon, elena, samir, noah] = await Promise.all([
-		User.create({
-			name: "Alex Rivera",
-			handle: "alex",
-			email: "alex@peerborrow.local",
-			emailVerified: true,
-			passwordHash,
-		}),
-		User.create({
-			name: "Maya Lin",
-			handle: "maya",
-			email: "maya@peerborrow.local",
-			emailVerified: true,
-			passwordHash,
-		}),
-		User.create({
-			name: "Devon Brooks",
-			handle: "devon",
-			email: "devon@peerborrow.local",
-			emailVerified: true,
-			passwordHash,
-		}),
-		User.create({
-			name: "Elena Cruz",
-			handle: "elena",
-			email: "elena@peerborrow.local",
-			emailVerified: true,
-			passwordHash,
-		}),
-		User.create({
-			name: "Samir Patel",
-			handle: "samir",
-			email: "samir@peerborrow.local",
-			emailVerified: true,
-			passwordHash,
-		}),
-		User.create({
-			name: "Noah Kim",
-			handle: "noah",
-			email: "noah@peerborrow.local",
-			emailVerified: true,
-			passwordHash,
-		}),
-	]);
+	return Object.fromEntries(
+		DEMO_USERS.map((fixture, index) => [fixture.handle, created[index]]),
+	) as Record<DemoHandle, User>;
+}
 
-	// Connect Alex with all seeded friends so demo ledger workflows work out of the box
+async function seedDemoConnections(
+	users: Record<DemoHandle, User>,
+): Promise<void> {
+	const alex = users.alex;
+	const friends = [
+		users.maya,
+		users.devon,
+		users.elena,
+		users.samir,
+		users.noah,
+	];
+
 	await Promise.all(
-		[maya, devon, elena, samir, noah].map((friend) => {
+		friends.map((friend) => {
 			const { userLowId, userHighId } = canonicalPair(alex.id, friend.id);
 			return PeerConnection.create({
 				userLowId,
@@ -85,234 +196,59 @@ async function runSeedIfEmpty(): Promise<void> {
 			});
 		}),
 	);
+}
 
+async function seedDemoLoans(users: Record<DemoHandle, User>): Promise<void> {
 	const now = Date.now();
-	const daysAgo = (days: number, hours = 0) =>
+	const daysAgo = ([days, hours = 0]: [number, number?]) =>
 		new Date(now - (days * 24 + hours) * 60 * 60 * 1000);
 
-	// 1. Alex lent Maya $100 for Weekend cabin split, with $25 + $50 already paid back ($25 left)
-	const cabinContract = await Contract.create({
-		lenderId: alex.id,
-		borrowerId: maya.id,
-		title: "Weekend cabin split",
-		terms: "Pay back whenever convenient",
-		principalAmount: 100,
-		currency: "USD",
-		status: "active",
-	});
+	for (const loan of DEMO_LOANS) {
+		const lender = users[loan.lender];
+		const borrower = users[loan.borrower];
+		const contract = await Contract.create({
+			lenderId: lender.id,
+			borrowerId: borrower.id,
+			title: loan.title,
+			...(loan.terms ? { terms: loan.terms } : {}),
+			principalAmount: loan.amount,
+			currency: "USD",
+			status: loan.contractStatus,
+		});
 
-	await Transaction.create({
-		contractId: cabinContract.id,
-		fromUserId: alex.id,
-		toUserId: maya.id,
-		type: "credit",
-		amount: 100,
-		currency: "USD",
-		note: "Weekend cabin split",
-		status: "confirmed",
-		occurredAt: daysAgo(5, 3),
-	});
+		await Transaction.create({
+			contractId: contract.id,
+			fromUserId: lender.id,
+			toUserId: borrower.id,
+			type: "credit",
+			amount: loan.amount,
+			currency: "USD",
+			note: loan.title,
+			status: loan.loanStatus,
+			occurredAt: daysAgo(loan.daysAgo),
+		});
 
-	await Transaction.create({
-		contractId: cabinContract.id,
-		fromUserId: maya.id,
-		toUserId: alex.id,
-		type: "repayment",
-		amount: 25,
-		currency: "USD",
-		note: "Coffee & pastries",
-		status: "settled",
-		occurredAt: daysAgo(4, 1),
-	});
+		for (const repayment of loan.repayments ?? []) {
+			await Transaction.create({
+				contractId: contract.id,
+				fromUserId: borrower.id,
+				toUserId: lender.id,
+				type: "repayment",
+				amount: repayment.amount,
+				currency: "USD",
+				note: repayment.note,
+				status: repayment.status,
+				occurredAt: daysAgo(repayment.daysAgo),
+			});
+		}
+	}
+}
 
-	await Transaction.create({
-		contractId: cabinContract.id,
-		fromUserId: maya.id,
-		toUserId: alex.id,
-		type: "repayment",
-		amount: 50,
-		currency: "USD",
-		note: "Sent via transfer",
-		status: "settled",
-		occurredAt: daysAgo(2, 4),
-	});
+async function runSeedIfEmpty(): Promise<void> {
+	const existing = await User.query().limit(1).get();
+	if (existing.length > 0) return;
 
-	// 2. Alex lent Devon $85 for Board game night (open, with a pending $25 repayment below)
-	const boardGameContract = await Contract.create({
-		lenderId: alex.id,
-		borrowerId: devon.id,
-		title: "Board game night & snacks",
-		principalAmount: 85,
-		currency: "USD",
-		status: "active",
-	});
-
-	await Transaction.create({
-		contractId: boardGameContract.id,
-		fromUserId: alex.id,
-		toUserId: devon.id,
-		type: "credit",
-		amount: 85,
-		currency: "USD",
-		note: "Board game night & snacks",
-		status: "confirmed",
-		occurredAt: daysAgo(6, 2),
-	});
-
-	// 3. Settled concert tickets ($60 lent to Devon, fully paid back)
-	const concertContract = await Contract.create({
-		lenderId: alex.id,
-		borrowerId: devon.id,
-		title: "Concert tickets",
-		principalAmount: 60,
-		currency: "USD",
-		status: "settled",
-	});
-
-	await Transaction.create({
-		contractId: concertContract.id,
-		fromUserId: alex.id,
-		toUserId: devon.id,
-		type: "credit",
-		amount: 60,
-		currency: "USD",
-		note: "Concert tickets",
-		status: "settled",
-		occurredAt: daysAgo(9, 5),
-	});
-
-	await Transaction.create({
-		contractId: concertContract.id,
-		fromUserId: devon.id,
-		toUserId: alex.id,
-		type: "repayment",
-		amount: 60,
-		currency: "USD",
-		note: "Paid in full",
-		status: "settled",
-		occurredAt: daysAgo(3, 2),
-	});
-
-	// 4. Alex lent Elena $65 for Road trip gas & snacks
-	const roadTripContract = await Contract.create({
-		lenderId: alex.id,
-		borrowerId: elena.id,
-		title: "Road trip gas & snacks",
-		principalAmount: 65,
-		currency: "USD",
-		status: "active",
-	});
-
-	await Transaction.create({
-		contractId: roadTripContract.id,
-		fromUserId: alex.id,
-		toUserId: elena.id,
-		type: "credit",
-		amount: 65,
-		currency: "USD",
-		note: "Road trip gas & snacks",
-		status: "confirmed",
-		occurredAt: daysAgo(8, 1),
-	});
-
-	// 5. Samir covered $38.50 for Alex (Pizza & drinks)
-	const pizzaContract = await Contract.create({
-		lenderId: samir.id,
-		borrowerId: alex.id,
-		title: "Pizza & drinks",
-		principalAmount: 38.5,
-		currency: "USD",
-		status: "active",
-	});
-
-	await Transaction.create({
-		contractId: pizzaContract.id,
-		fromUserId: samir.id,
-		toUserId: alex.id,
-		type: "credit",
-		amount: 38.5,
-		currency: "USD",
-		note: "Pizza & drinks",
-		status: "confirmed",
-		occurredAt: daysAgo(4, 6),
-	});
-
-	// 6. Noah covered $22 for Alex (Matcha & croissants)
-	const matchaContract = await Contract.create({
-		lenderId: noah.id,
-		borrowerId: alex.id,
-		title: "Matcha & croissants",
-		principalAmount: 22,
-		currency: "USD",
-		status: "active",
-	});
-
-	await Transaction.create({
-		contractId: matchaContract.id,
-		fromUserId: noah.id,
-		toUserId: alex.id,
-		type: "credit",
-		amount: 22,
-		currency: "USD",
-		note: "Matcha & croissants",
-		status: "confirmed",
-		occurredAt: daysAgo(7, 2),
-	});
-
-	// 7. Pending incoming request: Maya covered $45 for Alex (Ramen & boba night)
-	const ramenContract = await Contract.create({
-		lenderId: maya.id,
-		borrowerId: alex.id,
-		title: "Ramen & boba night",
-		principalAmount: 45,
-		currency: "USD",
-		status: "draft",
-	});
-
-	await Transaction.create({
-		contractId: ramenContract.id,
-		fromUserId: maya.id,
-		toUserId: alex.id,
-		type: "credit",
-		amount: 45,
-		currency: "USD",
-		note: "Ramen & boba night",
-		status: "pending",
-		occurredAt: daysAgo(0, 2),
-	});
-
-	// 8. Pending incoming repayment: Devon paid Alex back $25 toward Board game night
-	await Transaction.create({
-		contractId: boardGameContract.id,
-		fromUserId: devon.id,
-		toUserId: alex.id,
-		type: "repayment",
-		amount: 25,
-		currency: "USD",
-		note: "Board game night — first chunk",
-		status: "pending",
-		occurredAt: daysAgo(0, 4),
-	});
-
-	// 9. Pending outgoing request: Alex covered $32.50 for Elena (Parking & tolls)
-	const tollsContract = await Contract.create({
-		lenderId: alex.id,
-		borrowerId: elena.id,
-		title: "Parking & tolls split",
-		principalAmount: 32.5,
-		currency: "USD",
-		status: "draft",
-	});
-
-	await Transaction.create({
-		contractId: tollsContract.id,
-		fromUserId: alex.id,
-		toUserId: elena.id,
-		type: "credit",
-		amount: 32.5,
-		currency: "USD",
-		note: "Parking & tolls split",
-		status: "pending",
-		occurredAt: daysAgo(0, 7),
-	});
+	const users = await seedDemoUsers();
+	await seedDemoConnections(users);
+	await seedDemoLoans(users);
 }

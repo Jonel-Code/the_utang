@@ -90,6 +90,7 @@ export class PeerManagerStore {
 	private readonly getOrigin: () => string;
 	private readonly copyText: (text: string) => Promise<void>;
 	private onPeersChanged?: () => void | Promise<void>;
+	/** Tracks last loader/refreshed reference so React re-renders don't reset local state. */
 	private lastSyncedOverview: PeerOverviewData;
 	private searchSeq = 0;
 	private toastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -248,208 +249,132 @@ export class PeerManagerStore {
 
 	// ---- Peer requests & connections ----
 
-	readonly sendRequest = async (
+	readonly sendRequest = (
 		target: string,
 		targetKey?: string,
-	): Promise<boolean> => {
-		const actionKey = `send:${targetKey ?? target}`;
-		this.store.setState({
-			activeActionKey: actionKey,
-			activeNetworkLabel: "Sending peer request…",
-		});
-
-		try {
-			const result = await this.gateway.sendRequest(target);
-			const nextRelationship = result.autoAccepted ? "accepted" : "pending_out";
-			this.updateSearchResultById(result.peer.id, {
-				relationship: nextRelationship,
-				connectionId: result.connection.id,
-			});
-			await this.refreshSilent();
-			this.showToast(
-				"ok",
-				result.autoAccepted
-					? `Connected with ${result.peer.name} (@${result.peer.handle})!`
-					: `Peer request sent to ${result.peer.name} (@${result.peer.handle}).`,
-			);
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast(
-				"error",
-				getErrorMessage(err, "Could not send peer request."),
-			);
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
-
-	readonly acceptRequest = async (connectionId: string): Promise<boolean> => {
-		this.store.setState({
-			activeActionKey: `accept:${connectionId}`,
-			activeNetworkLabel: "Accepting peer request…",
-		});
-
-		try {
-			await this.gateway.acceptRequest(connectionId);
-			this.updateSearchResultByConnectionId(connectionId, {
-				relationship: "accepted",
-			});
-			await this.refreshSilent();
-			this.showToast("ok", "Peer request accepted — you're now connected.");
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast(
-				"error",
-				getErrorMessage(err, "Could not accept peer request."),
-			);
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
-
-	readonly declineRequest = async (connectionId: string): Promise<boolean> => {
-		this.store.setState({
-			activeActionKey: `decline:${connectionId}`,
-			activeNetworkLabel: "Declining peer request…",
-		});
-
-		try {
-			await this.gateway.declineRequest(connectionId);
-			this.updateSearchResultByConnectionId(connectionId, {
-				relationship: "none",
-				connectionId: null,
-			});
-			await this.refreshSilent();
-			this.showToast("ok", "Peer request declined.");
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast(
-				"error",
-				getErrorMessage(err, "Could not decline peer request."),
-			);
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
-
-	readonly cancelRequest = async (connectionId: string): Promise<boolean> => {
-		this.store.setState({
-			activeActionKey: `cancel:${connectionId}`,
-			activeNetworkLabel: "Cancelling peer request…",
-		});
-
-		try {
-			await this.gateway.cancelRequest(connectionId);
-			this.updateSearchResultByConnectionId(connectionId, {
-				relationship: "none",
-				connectionId: null,
-			});
-			await this.refreshSilent();
-			this.showToast("ok", "Outgoing peer request cancelled.");
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast(
-				"error",
-				getErrorMessage(err, "Could not cancel peer request."),
-			);
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
-
-	readonly removePeer = async (peerUserId: string): Promise<boolean> => {
-		this.store.setState({
-			activeActionKey: `remove:${peerUserId}`,
-			activeNetworkLabel: "Removing peer…",
-		});
-
-		try {
-			await this.gateway.removePeer(peerUserId);
-			this.updateSearchResultById(peerUserId, {
-				relationship: "none",
-				connectionId: null,
-			});
-			if (this.state.editingNicknameUserId === peerUserId) {
-				this.store.setState({
-					editingNicknameUserId: null,
-					nicknameDraft: "",
+	): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `send:${targetKey ?? target}`,
+			loadingLabel: "Sending peer request…",
+			errorFallback: "Could not send peer request.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				const result = await this.gateway.sendRequest(target);
+				this.updateSearchResultById(result.peer.id, {
+					relationship: result.autoAccepted ? "accepted" : "pending_out",
+					connectionId: result.connection.id,
 				});
-			}
-			await this.refreshSilent();
-			this.showToast(
-				"ok",
-				"Peer removed. Historical ledger entries stay in your notebook.",
-			);
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast("error", getErrorMessage(err, "Could not remove peer."));
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
-
-	readonly blockPeer = async (peerUserId: string): Promise<boolean> => {
-		this.store.setState({
-			activeActionKey: `block:${peerUserId}`,
-			activeNetworkLabel: "Blocking peer…",
+				return result.autoAccepted
+					? `Connected with ${result.peer.name} (@${result.peer.handle})!`
+					: `Peer request sent to ${result.peer.name} (@${result.peer.handle}).`;
+			},
 		});
 
-		try {
-			const res = await this.gateway.blockPeer(peerUserId);
-			this.store.setState((prev) => ({
-				searchResults: prev.searchResults.filter((r) => r.id !== peerUserId),
-				editingNicknameUserId:
-					prev.editingNicknameUserId === peerUserId
-						? null
-						: prev.editingNicknameUserId,
-				nicknameDraft:
-					prev.editingNicknameUserId === peerUserId ? "" : prev.nicknameDraft,
-			}));
-			await this.refreshSilent();
-			const suffix =
-				res.cancelledTransactionCount > 0
-					? ` (${res.cancelledTransactionCount} pending slip${res.cancelledTransactionCount === 1 ? "" : "s"} cancelled.)`
-					: "";
-			this.showToast("ok", `Peer blocked.${suffix}`);
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast("error", getErrorMessage(err, "Could not block peer."));
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
-
-	readonly unblockPeer = async (peerUserId: string): Promise<boolean> => {
-		this.store.setState({
-			activeActionKey: `unblock:${peerUserId}`,
-			activeNetworkLabel: "Unblocking peer…",
+	readonly acceptRequest = (connectionId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `accept:${connectionId}`,
+			loadingLabel: "Accepting peer request…",
+			errorFallback: "Could not accept peer request.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				await this.gateway.acceptRequest(connectionId);
+				this.updateSearchResultByConnectionId(connectionId, {
+					relationship: "accepted",
+				});
+				return "Peer request accepted — you're now connected.";
+			},
 		});
 
-		try {
-			await this.gateway.unblockPeer(peerUserId);
-			await this.refreshSilent();
-			this.showToast("ok", "Peer unblocked.");
-			await this.notifyPeersChanged();
-			return true;
-		} catch (err) {
-			this.showToast("error", getErrorMessage(err, "Could not unblock peer."));
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
-	};
+	readonly declineRequest = (connectionId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `decline:${connectionId}`,
+			loadingLabel: "Declining peer request…",
+			errorFallback: "Could not decline peer request.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				await this.gateway.declineRequest(connectionId);
+				this.updateSearchResultByConnectionId(connectionId, {
+					relationship: "none",
+					connectionId: null,
+				});
+				return "Peer request declined.";
+			},
+		});
+
+	readonly cancelRequest = (connectionId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `cancel:${connectionId}`,
+			loadingLabel: "Cancelling peer request…",
+			errorFallback: "Could not cancel peer request.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				await this.gateway.cancelRequest(connectionId);
+				this.updateSearchResultByConnectionId(connectionId, {
+					relationship: "none",
+					connectionId: null,
+				});
+				return "Outgoing peer request cancelled.";
+			},
+		});
+
+	readonly removePeer = (peerUserId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `remove:${peerUserId}`,
+			loadingLabel: "Removing peer…",
+			errorFallback: "Could not remove peer.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				await this.gateway.removePeer(peerUserId);
+				this.updateSearchResultById(peerUserId, {
+					relationship: "none",
+					connectionId: null,
+				});
+				if (this.state.editingNicknameUserId === peerUserId) {
+					this.store.setState({
+						editingNicknameUserId: null,
+						nicknameDraft: "",
+					});
+				}
+				return "Peer removed. Historical ledger entries stay in your notebook.";
+			},
+		});
+
+	readonly blockPeer = (peerUserId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `block:${peerUserId}`,
+			loadingLabel: "Blocking peer…",
+			errorFallback: "Could not block peer.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				const res = await this.gateway.blockPeer(peerUserId);
+				this.store.setState((prev) => ({
+					searchResults: prev.searchResults.filter((r) => r.id !== peerUserId),
+					editingNicknameUserId:
+						prev.editingNicknameUserId === peerUserId
+							? null
+							: prev.editingNicknameUserId,
+					nicknameDraft:
+						prev.editingNicknameUserId === peerUserId ? "" : prev.nicknameDraft,
+				}));
+				const suffix =
+					res.cancelledTransactionCount > 0
+						? ` (${res.cancelledTransactionCount} pending slip${res.cancelledTransactionCount === 1 ? "" : "s"} cancelled.)`
+						: "";
+				return `Peer blocked.${suffix}`;
+			},
+		});
+
+	readonly unblockPeer = (peerUserId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `unblock:${peerUserId}`,
+			loadingLabel: "Unblocking peer…",
+			errorFallback: "Could not unblock peer.",
+			notifyPeersChanged: true,
+			execute: async () => {
+				await this.gateway.unblockPeer(peerUserId);
+				return "Peer unblocked.";
+			},
+		});
 
 	// ---- Nickname editing ----
 
@@ -474,7 +399,7 @@ export class PeerManagerStore {
 		});
 	};
 
-	readonly saveNickname = async (
+	readonly saveNickname = (
 		peerUserId: string,
 		explicitNickname?: string | null,
 	): Promise<boolean> => {
@@ -484,32 +409,22 @@ export class PeerManagerStore {
 				: this.state.nicknameDraft;
 		const cleaned = raw && raw.trim().length > 0 ? raw.trim() : null;
 
-		this.store.setState({
-			activeActionKey: `nickname:${peerUserId}`,
-			activeNetworkLabel: "Saving nickname…",
+		return this.runBooleanMutation({
+			actionKey: `nickname:${peerUserId}`,
+			loadingLabel: "Saving nickname…",
+			errorFallback: "Could not update nickname.",
+			notifyPeersChanged: false,
+			execute: async () => {
+				await this.gateway.updateNickname(peerUserId, cleaned);
+				this.store.setState({
+					editingNicknameUserId: null,
+					nicknameDraft: "",
+				});
+				return cleaned
+					? `Nickname updated to "${cleaned}".`
+					: "Nickname cleared.";
+			},
 		});
-
-		try {
-			await this.gateway.updateNickname(peerUserId, cleaned);
-			this.store.setState({
-				editingNicknameUserId: null,
-				nicknameDraft: "",
-			});
-			await this.refreshSilent();
-			this.showToast(
-				"ok",
-				cleaned ? `Nickname updated to "${cleaned}".` : "Nickname cleared.",
-			);
-			return true;
-		} catch (err) {
-			this.showToast(
-				"error",
-				getErrorMessage(err, "Could not update nickname."),
-			);
-			return false;
-		} finally {
-			this.clearActionBusy();
-		}
 	};
 
 	// ---- Invite links ----
@@ -524,11 +439,10 @@ export class PeerManagerStore {
 
 		try {
 			const res = await this.gateway.createInvite(input);
-			const url = buildInviteUrl(this.getOrigin(), res.token);
 			const generated: GeneratedPeerInvite = {
 				invite: res.invite,
 				token: res.token,
-				url,
+				url: buildInviteUrl(this.getOrigin(), res.token),
 			};
 			this.store.setState({
 				latestInvite: generated,
@@ -567,33 +481,58 @@ export class PeerManagerStore {
 		}
 	};
 
-	readonly revokeInvite = async (inviteId: string): Promise<boolean> => {
+	readonly revokeInvite = (inviteId: string): Promise<boolean> =>
+		this.runBooleanMutation({
+			actionKey: `invite:revoke:${inviteId}`,
+			loadingLabel: "Revoking invite link…",
+			errorFallback: "Could not revoke invite link.",
+			notifyPeersChanged: false,
+			execute: async () => {
+				await this.gateway.revokeInvite(inviteId);
+				this.store.setState((prev) => ({
+					latestInvite:
+						prev.latestInvite?.invite.id === inviteId
+							? null
+							: prev.latestInvite,
+				}));
+				return "Invite link revoked.";
+			},
+		});
+
+	// ---- Internals ----
+
+	/**
+	 * Shared lifecycle wrapper for peer mutations: sets busy/network indicators,
+	 * runs the RPC, silently refreshes the directory, shows a toast, optionally
+	 * notifies outer listeners (e.g. `LedgerScreenStore`), and always clears busy state.
+	 */
+	private async runBooleanMutation(config: {
+		actionKey: string;
+		loadingLabel: string;
+		errorFallback: string;
+		notifyPeersChanged: boolean;
+		execute: () => Promise<string>;
+	}): Promise<boolean> {
 		this.store.setState({
-			activeActionKey: `invite:revoke:${inviteId}`,
-			activeNetworkLabel: "Revoking invite link…",
+			activeActionKey: config.actionKey,
+			activeNetworkLabel: config.loadingLabel,
 		});
 
 		try {
-			await this.gateway.revokeInvite(inviteId);
-			this.store.setState((prev) => ({
-				latestInvite:
-					prev.latestInvite?.invite.id === inviteId ? null : prev.latestInvite,
-			}));
+			const successMessage = await config.execute();
 			await this.refreshSilent();
-			this.showToast("ok", "Invite link revoked.");
+			this.showToast("ok", successMessage);
+			if (config.notifyPeersChanged) {
+				await this.notifyPeersChanged();
+			}
 			return true;
 		} catch (err) {
-			this.showToast(
-				"error",
-				getErrorMessage(err, "Could not revoke invite link."),
-			);
+			this.showToast("error", getErrorMessage(err, config.errorFallback));
 			return false;
 		} finally {
 			this.clearActionBusy();
 		}
-	};
-
-	// ---- Internals ----
+	}
 
 	private async refreshSilent(): Promise<void> {
 		try {

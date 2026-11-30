@@ -1,6 +1,9 @@
 import { useState } from "react";
-import type { LedgerUpdateRequestAction } from "../LedgerUpdateRequestCard";
-import type { LedgerUpdateRequest } from "../ledger.types";
+import type {
+	LedgerUpdateRequest,
+	LedgerUpdateRequestAction,
+} from "../ledger.types.ts";
+import { prefersReducedMotion } from "../utils/dom.ts";
 import { type ControllerStore, createControllerStore } from "./createStore.ts";
 
 export interface LedgerRequestHighlight {
@@ -50,13 +53,8 @@ export interface LedgerUpdateRequestControllerOptions {
 
 function scrollElementIntoView(el: HTMLElement): void {
 	if (typeof el.scrollIntoView !== "function") return;
-	const prefersReduced =
-		typeof window !== "undefined" &&
-		typeof window.matchMedia === "function" &&
-		window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 	el.scrollIntoView({
-		behavior: prefersReduced ? "auto" : "smooth",
+		behavior: prefersReducedMotion() ? "auto" : "smooth",
 		block: "center",
 	});
 }

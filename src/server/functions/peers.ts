@@ -1,11 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
-import { setResponseStatus } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { ServiceError } from "../errors.ts";
 import { requireAuthMiddleware } from "../middleware/auth.ts";
 import { peerService } from "../services/peer.service.ts";
-
-const uuidSchema = z.string().uuid("Invalid identifier.");
+import { uuidSchema } from "./schemas.ts";
+import { withServiceErrorStatus } from "./withServiceErrorStatus.ts";
 
 const searchPeersSchema = z.object({
 	query: z.string().trim().max(64),
@@ -61,17 +59,6 @@ const inviteTokenSchema = z.object({
 const revokePeerInviteSchema = z.object({
 	inviteId: uuidSchema,
 });
-
-async function withServiceErrorStatus<T>(fn: () => Promise<T>): Promise<T> {
-	try {
-		return await fn();
-	} catch (err) {
-		if (err instanceof ServiceError) {
-			setResponseStatus(err.status);
-		}
-		throw err;
-	}
-}
 
 export const listPeersFn = createServerFn({ method: "GET" })
 	.middleware([requireAuthMiddleware])

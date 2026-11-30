@@ -1,7 +1,14 @@
-import { eq, or } from "drizzle-orm";
 import { Model } from "../orm/model.ts";
 import { type PeerConnectionStatus, peerConnections } from "../orm/schema.ts";
 
+/**
+ * Bilateral relationship row between two users.
+ *
+ * IMPORTANT: Postgres enforces `user_low_id < user_high_id` via
+ * `peer_connections_canonical_order_check`. Always order pair IDs with
+ * `canonicalPair(userA, userB)` from `#/server/services/peer.helpers.ts`
+ * before calling `PeerConnection.create(...)` or `PeerConnection.findForPair(...)`.
+ */
 export class PeerConnection extends Model<typeof peerConnections> {
 	static override readonly table = peerConnections;
 
@@ -17,12 +24,10 @@ export class PeerConnection extends Model<typeof peerConnections> {
 	declare updatedAt: Date;
 
 	static forUser(userId: string) {
-		const condition = or(
-			eq(peerConnections.userLowId, userId),
-			eq(peerConnections.userHighId, userId),
+		return PeerConnection.query().whereAnyColumn(
+			["userLowId", "userHighId"],
+			userId,
 		);
-		const qb = PeerConnection.query();
-		return condition ? qb.whereRaw(condition) : qb;
 	}
 
 	static acceptedForUser(userId: string) {

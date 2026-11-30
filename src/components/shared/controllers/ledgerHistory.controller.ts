@@ -1,6 +1,8 @@
 import { useState } from "react";
-import type { LedgerHistoryFilter } from "../LedgerHistoryList";
-import type { LedgerHistoryEntry } from "../ledger.types";
+import type {
+	LedgerHistoryEntry,
+	LedgerHistoryFilter,
+} from "../ledger.types.ts";
 import { type ControllerStore, createControllerStore } from "./createStore.ts";
 
 export interface LedgerHistoryHighlight {

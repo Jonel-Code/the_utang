@@ -5,6 +5,7 @@ import {
 	type PaperShaderReadyMode,
 	type PaperStyle,
 } from "./PaperShaderCanvas";
+import { hashStringToSeed } from "./utils/dom";
 
 export interface ReceiptPaperProps {
 	children: ReactNode;
@@ -42,14 +43,6 @@ const TORN_TOP_BLEED: [number, number, number, number] = [10, 18, 10, 14];
 const STICKY_BLEED: [number, number, number, number] = [12, 22, 16, 10];
 const NOTEBOOK_BLEED: [number, number, number, number] = [10, 16, 12, 8];
 
-function hashIdToSeed(id: string): number {
-	let hash = 0;
-	for (let i = 0; i < id.length; i += 1) {
-		hash = (hash * 31 + id.charCodeAt(i)) % 1000;
-	}
-	return (Math.abs(hash) + 1) * 0.37;
-}
-
 export function ReceiptPaper({
 	children,
 	paperStyle = "receipt",
@@ -78,7 +71,7 @@ export function ReceiptPaper({
 	}, []);
 
 	const resolvedSeed = useMemo(
-		() => tearSeed ?? hashIdToSeed(reactId),
+		() => tearSeed ?? hashStringToSeed(reactId),
 		[tearSeed, reactId],
 	);
 
