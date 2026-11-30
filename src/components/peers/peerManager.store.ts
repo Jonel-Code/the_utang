@@ -57,7 +57,10 @@ export const EMPTY_PEER_OVERVIEW: PeerOverviewData = {
 };
 
 function defaultGetOrigin(): string {
-	return typeof window !== "undefined" ? window.location.origin : "";
+	// BASE_URL is "/" unless the build is served below the site root.
+	return typeof window !== "undefined"
+		? `${window.location.origin}${import.meta.env.BASE_URL}`
+		: "";
 }
 
 async function defaultCopyText(text: string): Promise<void> {

@@ -31,7 +31,17 @@ const config = defineConfig(({ mode }) => {
 		process.env.PEER_BORROW_DEMO_BUILD = "1";
 	}
 
+	// A static host may serve the demo below the site root (a GitHub Pages
+	// project site lives at /<repo>/). DEMO_BASE_PATH sets that prefix for the
+	// assets and, through TanStack Start, for the router.
+	const demoBasePath = (process.env.DEMO_BASE_PATH ?? "").replace(
+		/^\/+|\/+$/g,
+		"",
+	);
+	const demoBase = demoBasePath ? `/${demoBasePath}/` : "/";
+
 	return {
+		base: isDemo ? demoBase : undefined,
 		resolve: {
 			tsconfigPaths: true,
 		},
@@ -66,6 +76,8 @@ const config = defineConfig(({ mode }) => {
 			tanstackStart(
 				isDemo
 					? {
+							// The prerender step reads the base path from here.
+							router: { basepath: demoBase },
 							spa: {
 								enabled: true,
 								prerender: { outputPath: "/index.html" },

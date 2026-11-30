@@ -75,6 +75,17 @@ In this build the landing page only offers "Try it out", and `/login`,
 to any static host at the site root. It includes `404.html` and `_redirects`
 so deep links fall back to the single-page shell.
 
+To serve it below the site root, build and preview with `DEMO_BASE_PATH` set
+to that path, for example `DEMO_BASE_PATH=my-repo pnpm build:demo`.
+
+### GitHub Pages
+
+`.github/workflows/pages.yml` builds this demo and publishes it on every push
+to `master` (or by hand from the Actions tab). To switch it on, open the
+repository's Settings, then Pages, and set Source to "GitHub Actions". The
+workflow picks up the base path itself, so it works both at
+`https://<user>.github.io/<repo>/` and on a custom domain.
+
 ## Server setup (Cloudflare Workers)
 
 1. **Database.** Create a production Neon database and apply the migrations to it:

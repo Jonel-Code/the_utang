@@ -5,6 +5,10 @@ import { createServer } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
 
 const root = resolve("dist-demo");
+// Set DEMO_BASE_PATH to the value the bundle was built with to preview it
+// below the site root, as a GitHub Pages project site serves it.
+const basePath = (process.env.DEMO_BASE_PATH ?? "").replace(/^\/+|\/+$/g, "");
+const base = basePath ? `/${basePath}` : "";
 const port = Number(process.argv[2] ?? process.env.PORT ?? 4173);
 
 const types = {
@@ -30,7 +34,12 @@ createServer((req, res) => {
 	const pathname = decodeURIComponent(
 		new URL(req.url ?? "/", "http://localhost").pathname,
 	);
-	let file = normalize(join(root, pathname));
+	if (base && pathname !== base && !pathname.startsWith(`${base}/`)) {
+		res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+		res.end(`Not found. The demo is served under ${base}/`);
+		return;
+	}
+	let file = normalize(join(root, pathname.slice(base.length)));
 	const isFile =
 		file.startsWith(root) && existsSync(file) && statSync(file).isFile();
 	if (!isFile) {
@@ -41,5 +50,5 @@ createServer((req, res) => {
 	});
 	createReadStream(file).pipe(res);
 }).listen(port, () => {
-	console.log(`[demo] http://localhost:${port}/`);
+	console.log(`[demo] http://localhost:${port}${base}/`);
 });
